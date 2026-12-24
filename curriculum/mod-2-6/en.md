@@ -555,7 +555,7 @@ Prices are Google's US list prices on its pricing page in November 2026 (Standar
 ### 5. Hands-On Walkthrough: Google BigQuery Free Sandbox & Snowflake Guardrails
 When you are ready to try these patterns on a live cloud warehouse without spending money, use the **Google BigQuery sandbox**: no payment card needed.
 
-> **Status:** measured on a real free BigQuery project on 24 December 2026. The Snowflake part (4) was not run.
+> **Status:** measured on a real free BigQuery project on 24 December 2026. The Snowflake part (4) was not run; the lesson after next is a Snowflake lab that was.
 
 The sandbox limits, from Google's sandbox page:
 
@@ -619,6 +619,7 @@ CREATE OR REPLACE RESOURCE MONITOR kopiku_monthly_guardrail
   TRIGGERS ON 80 PERCENT DO NOTIFY ON 100 PERCENT DO SUSPEND_IMMEDIATE;
 
 CREATE OR REPLACE WAREHOUSE kopiku_etl_wh
+  WAREHOUSE_TYPE = 'STANDARD'
   WAREHOUSE_SIZE = 'XSMALL' AUTO_SUSPEND = 60 AUTO_RESUME = TRUE
   INITIALLY_SUSPENDED = TRUE STATEMENT_TIMEOUT_IN_SECONDS = 1800
   RESOURCE_MONITOR = kopiku_monthly_guardrail;
@@ -719,6 +720,109 @@ gcloud auth revoke
 ```
 
 **What you can now say in an interview:** "I loaded raw CSV files into BigQuery, cleaned them with SQL into a partitioned table, reconciled the totals with an independent calculation, and used dry runs to show that partitioning cut the bytes read by about 15 times." Every word of it is true, because you did it.
+
+## @lesson KopiKu on real Snowflake: the free trial {optional}
+> **In short:** You load the KopiKu orders into a real Snowflake account, clean them, check the numbers against Lab 0.2, then drop a whole table by accident and bring it back with one word. About 60 to 90 minutes, no payment card.
+
+> **Status:** measured on a real trial account (AWS, Jakarta region) on 24 December 2026.
+
+**What it costs:** nothing, inside the trial. You get $400 of credit for 30 days, whichever ends first. After that the account is suspended, not charged, as long as you never add a card. The 30 days start when you sign up, so **sign up on the day you want to do this lesson**.
+
+### Step 1: account and sign-in
+
+1. Open `https://signup.snowflake.com`. Choose **Standard** edition, **AWS**, and a region near you (Singapore or Jakarta). Activate the account from the email and set up the second sign-in step (MFA).
+2. In the account menu at the bottom left, open the account details and copy the **account identifier**. It looks like `ABCDEFG-XY12345`.
+3. Install the `snow` command, then close and reopen the terminal so that it is found:
+
+```bash
+cd ~/projects/DECourse && source venv/bin/activate
+python -m pip install uv
+uv tool install --python 3.12 snowflake-cli
+uv tool update-shell
+```
+
+4. Save the connection with your own account identifier and username. There is no password in it: a browser page opens, you sign in there and press **Allow**.
+
+```bash
+snow connection add --connection-name kopiku --account YOUR-ACCOUNT --user YOUR-USERNAME \
+  --role SYSADMIN --authenticator OAUTH_AUTHORIZATION_CODE --client-store-temporary-credential --no-interactive
+snow connection test -c kopiku
+```
+
+The page may open again when you come back after a break. That is normal: the saved sign-in is short-lived on purpose. `SYSADMIN` is a role that can create tables but cannot manage users or payments. Do not use `ACCOUNTADMIN` for daily work.
+
+### Step 2: a computer, a folder for tables, a folder for files
+
+Open `labs/mod-2-6/snowflake/0_setup.sql` and read it first. It makes a **warehouse** (the computer), a **database** and a **stage** (a folder for files). Then run it from the course folder and upload the orders:
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/0_setup.sql
+snow stage copy data/orders.csv @kopiku.public.landing --overwrite -c kopiku
+```
+
+**Read the line `WAREHOUSE_TYPE = 'STANDARD'`.** When we tested this without it, the new account made an **adaptive** warehouse: Snowflake answered "successfully created" and silently ignored `WAREHOUSE_SIZE` and `AUTO_SUSPEND`. Adaptive warehouses are billed per query instead of per second awake. That is not bad, but it is not what we asked for. The lesson for your job: after you create something in the cloud, **look at what you really got** (`SHOW WAREHOUSES;`). The checker does this for you in step 2.
+
+### Step 3: load the raw file
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/1_raw.sql
+```
+
+The file runs `COPY INTO` twice. The first one loads `3634` rows. The second one says `Copy executed with 0 files processed`: Snowflake remembers which files a table has already loaded, so running a load twice does not double your data (idempotency, Module 1.2).
+
+### Step 4: clean orders
+
+Open `labs/mod-2-6/snowflake/2_orders.sql`. It runs as it is, but three TODOs are missing. Write them yourself and run the checker after each one:
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/2_orders.sql
+python3 labs/mod-2-6/snowflake/check.py
+```
+
+### Step 5: one row per day
+
+Fill in TODO 4 in `labs/mod-2-6/snowflake/3_daily_revenue.sql`, then:
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/3_daily_revenue.sql
+python3 labs/mod-2-6/snowflake/check.py
+```
+
+### Step 6: an accident, and the rescue
+
+Read `labs/mod-2-6/snowflake/4_rescue.sql`, guess what each line will print, then run it:
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/4_rescue.sql
+python3 labs/mod-2-6/snowflake/check.py
+```
+
+Two things happen that a normal database cannot do:
+
+- **`CLONE`** makes a full test copy at once and without extra storage, because both tables point to the same files. You delete all `3582` rows in the copy, and the real table still has `3582`.
+- **`UNDROP`** brings back a table that was dropped. By default Snowflake keeps dropped data for one day.
+
+:::ask You must test a risky UPDATE on a table of 2 TB. What is the safest cheap way?
+@options
+run it on the real table late at night
+* clone the table and run it on the clone
+export the table to CSV as a backup first
+@why
+A clone is ready in seconds and costs storage only for the rows you change. If the UPDATE is wrong you drop the clone, and nobody notices. An export of 2 TB takes hours, and the real table is still at risk.
+:::
+
+> 🛠 **Try it (60 to 90 min, terminal and browser, needs a free Snowflake trial).** Do steps 1 to 6.
+>
+> **You should see:** `8 passed, 0 failed`, also after the rescue, with 3,582 orders, 30 days and Rp 1,032,455,000: the same as in Lab 0.2. The last line is a **receipt** for your notes or portfolio README. There is no app proof code for it, because not everybody can open an account.
+
+### Step 7: clean up
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/9_cleanup.sql
+snow connection remove kopiku
+```
+
+**What you can now say in an interview:** "I loaded files into Snowflake from a stage with COPY INTO, cleaned and reconciled the data, used clones for safe tests and restored a dropped table. I also check what a CREATE statement really made, because I once got a different kind of warehouse than I asked for."
 
 ## @lesson Python-to-warehouse connectors, RBAC role hierarchies, BI rollup marts, and external vs. native tables {optional}
 

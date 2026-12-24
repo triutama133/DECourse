@@ -555,7 +555,7 @@ Harga di atas adalah harga daftar Google untuk AS di halaman harganya pada Novem
 ### 5. Panduan Praktik Langsung: Google BigQuery Free Sandbox & Guardrail Snowflake
 Ketika Anda siap mencoba pola-pola ini di cloud warehouse sungguhan tanpa biaya, gunakan **sandbox Google BigQuery**: tanpa kartu pembayaran.
 
-> **Status:** diukur di proyek BigQuery gratis sungguhan pada 24 Desember 2026. Bagian Snowflake (4) tidak dijalankan.
+> **Status:** diukur di proyek BigQuery gratis sungguhan pada 24 Desember 2026. Bagian Snowflake (4) tidak dijalankan; dua materi lagi ada lab Snowflake yang sudah dijalankan.
 
 Batasan sandbox, menurut halaman sandbox Google:
 
@@ -619,6 +619,7 @@ CREATE OR REPLACE RESOURCE MONITOR kopiku_monthly_guardrail
   TRIGGERS ON 80 PERCENT DO NOTIFY ON 100 PERCENT DO SUSPEND_IMMEDIATE;
 
 CREATE OR REPLACE WAREHOUSE kopiku_etl_wh
+  WAREHOUSE_TYPE = 'STANDARD'
   WAREHOUSE_SIZE = 'XSMALL' AUTO_SUSPEND = 60 AUTO_RESUME = TRUE
   INITIALLY_SUSPENDED = TRUE STATEMENT_TIMEOUT_IN_SECONDS = 1800
   RESOURCE_MONITOR = kopiku_monthly_guardrail;
@@ -719,6 +720,109 @@ gcloud auth revoke
 ```
 
 **Yang kini bisa Anda katakan di wawancara:** "Saya memuat file CSV mentah ke BigQuery, membersihkannya dengan SQL menjadi tabel berpartisi, mencocokkan totalnya dengan perhitungan lain, dan memakai dry run untuk menunjukkan bahwa partisi memangkas byte yang dibaca sekitar 15 kali." Setiap katanya benar, karena Anda sendiri yang mengerjakannya.
+
+## @lesson KopiKu di Snowflake sungguhan: masa coba gratis {optional}
+> **Singkatnya:** Anda memuat pesanan KopiKu ke akun Snowflake sungguhan, membersihkannya, mencocokkan angkanya dengan Lab 0.2, lalu tidak sengaja menghapus satu tabel penuh dan mengembalikannya dengan satu kata. Sekitar 60 sampai 90 menit, tanpa kartu pembayaran.
+
+> **Status:** diukur di akun trial sungguhan (AWS, region Jakarta) pada 24 Desember 2026.
+
+**Biayanya:** nol, selama masa coba. Anda mendapat kredit $400 untuk 30 hari, mana yang habis lebih dulu. Setelah itu akunnya dihentikan sementara, bukan ditagih, selama Anda tidak pernah menambahkan kartu. Hitungan 30 hari dimulai saat mendaftar, jadi **daftarlah pada hari Anda ingin mengerjakan materi ini**.
+
+### Langkah 1: akun dan masuk
+
+1. Buka `https://signup.snowflake.com`. Pilih edisi **Standard**, **AWS**, dan region yang dekat (Singapura atau Jakarta). Aktifkan akunnya dari email dan pasang langkah masuk kedua (MFA).
+2. Di menu akun di kiri bawah, buka rincian akun dan salin **account identifier**. Bentuknya seperti `ABCDEFG-XY12345`.
+3. Pasang perintah `snow`, lalu tutup dan buka lagi terminalnya supaya perintah itu ditemukan:
+
+```bash
+cd ~/projects/DECourse && source venv/bin/activate
+python -m pip install uv
+uv tool install --python 3.12 snowflake-cli
+uv tool update-shell
+```
+
+4. Simpan koneksinya dengan account identifier dan username Anda sendiri. Tidak ada kata sandi di dalamnya: sebuah halaman browser terbuka, Anda masuk di sana dan menekan **Allow**.
+
+```bash
+snow connection add --connection-name kopiku --account YOUR-ACCOUNT --user YOUR-USERNAME \
+  --role SYSADMIN --authenticator OAUTH_AUTHORIZATION_CODE --client-store-temporary-credential --no-interactive
+snow connection test -c kopiku
+```
+
+Halaman itu bisa terbuka lagi ketika Anda kembali setelah istirahat. Itu normal: tanda masuk yang disimpan memang sengaja berumur pendek. `SYSADMIN` adalah role yang bisa membuat tabel tetapi tidak bisa mengatur pengguna atau pembayaran. Jangan memakai `ACCOUNTADMIN` untuk pekerjaan harian.
+
+### Langkah 2: komputer, folder untuk tabel, folder untuk file
+
+Buka `labs/mod-2-6/snowflake/0_setup.sql` dan baca dulu. File itu membuat **warehouse** (komputernya), **database**, dan **stage** (folder untuk file). Lalu jalankan dari folder kursus dan unggah pesanannya:
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/0_setup.sql
+snow stage copy data/orders.csv @kopiku.public.landing --overwrite -c kopiku
+```
+
+**Baca baris `WAREHOUSE_TYPE = 'STANDARD'`.** Saat kami mengujinya tanpa baris itu, akun baru membuat warehouse **adaptive**: Snowflake menjawab "successfully created" dan diam-diam mengabaikan `WAREHOUSE_SIZE` dan `AUTO_SUSPEND`. Warehouse adaptive ditagih per query, bukan per detik menyala. Itu tidak buruk, tetapi bukan yang kami minta. Pelajaran untuk pekerjaan Anda: setelah membuat sesuatu di cloud, **lihat apa yang benar-benar Anda dapat** (`SHOW WAREHOUSES;`). Pemeriksa melakukannya untuk Anda di langkah 2.
+
+### Langkah 3: muat file mentahnya
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/1_raw.sql
+```
+
+File itu menjalankan `COPY INTO` dua kali. Yang pertama memuat `3634` baris. Yang kedua berkata `Copy executed with 0 files processed`: Snowflake mengingat file mana yang sudah dimuat ke sebuah tabel, jadi memuat dua kali tidak menggandakan data Anda (idempotency, Modul 1.2).
+
+### Langkah 4: pesanan yang bersih
+
+Buka `labs/mod-2-6/snowflake/2_orders.sql`. File itu sudah bisa berjalan, tetapi masih ada tiga TODO. Tulis sendiri dan jalankan pemeriksa setelah tiap TODO:
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/2_orders.sql
+python3 labs/mod-2-6/snowflake/check.py
+```
+
+### Langkah 5: satu baris per hari
+
+Isi TODO 4 di `labs/mod-2-6/snowflake/3_daily_revenue.sql`, lalu:
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/3_daily_revenue.sql
+python3 labs/mod-2-6/snowflake/check.py
+```
+
+### Langkah 6: kecelakaan, dan penyelamatannya
+
+Baca `labs/mod-2-6/snowflake/4_rescue.sql`, tebak apa yang akan dicetak tiap baris, lalu jalankan:
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/4_rescue.sql
+python3 labs/mod-2-6/snowflake/check.py
+```
+
+Ada dua hal yang tidak bisa dilakukan database biasa:
+
+- **`CLONE`** membuat salinan uji yang lengkap seketika dan tanpa penyimpanan tambahan, karena kedua tabel menunjuk ke file yang sama. Anda menghapus semua `3582` baris di salinannya, dan tabel aslinya tetap berisi `3582`.
+- **`UNDROP`** mengembalikan tabel yang sudah dihapus. Secara default Snowflake menyimpan data yang dihapus selama satu hari.
+
+:::ask Anda harus menguji UPDATE berisiko pada tabel 2 TB. Cara murah mana yang paling aman?
+@options
+jalankan di tabel asli saat larut malam
+* clone tabelnya dan jalankan di clone itu
+ekspor dulu tabelnya ke CSV untuk cadangan
+@why
+Clone siap dalam hitungan detik dan hanya memakan penyimpanan untuk baris yang Anda ubah. Kalau UPDATE-nya salah, hapus saja clone-nya dan tidak ada yang terganggu. Ekspor 2 TB butuh berjam-jam, dan tabel aslinya tetap berisiko.
+:::
+
+> 🛠 **Coba sendiri (60 sampai 90 menit, terminal dan browser, butuh trial Snowflake gratis).** Kerjakan langkah 1 sampai 6.
+>
+> **Seharusnya Anda melihat:** `8 passed, 0 failed`, juga setelah penyelamatan, dengan 3.582 pesanan, 30 hari, dan Rp 1.032.455.000: sama seperti di Lab 0.2. Baris terakhirnya adalah **receipt** (tanda terima) untuk catatan atau README portofolio Anda. Tidak ada kode bukti aplikasi untuk ini, karena tidak semua orang bisa membuka akun.
+
+### Langkah 7: bersihkan
+
+```bash
+snow sql -c kopiku -f labs/mod-2-6/snowflake/9_cleanup.sql
+snow connection remove kopiku
+```
+
+**Yang kini bisa Anda katakan di wawancara:** "Saya memuat file ke Snowflake dari stage dengan COPY INTO, membersihkan dan mencocokkan datanya, memakai clone untuk uji yang aman, dan memulihkan tabel yang terhapus. Saya juga memeriksa apa yang benar-benar dibuat oleh perintah CREATE, karena saya pernah mendapat jenis warehouse yang berbeda dari yang saya minta."
 
 ## @lesson Konektor Python ke warehouse, hierarki peran RBAC, mart rollup BI, serta tabel eksternal vs. native {optional}
 
