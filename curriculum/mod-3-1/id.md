@@ -180,7 +180,7 @@ Baik Anda menulis query menggunakan DataFrame API maupun Spark SQL murni, seluru
 
 Keahlian membaca physical plan adalah kompetensi wajib data engineer senior: gunakan perintah `df.explain("formatted")` dan cermati (a) **tipe strategi join**, (b) node **Exchange** dan skema partisi hash-nya, (c) apakah **filter dan seleksi kolom didorong langsung ke dalam scan storage** (pushdown), serta (d) **jumlah partisi eksekusi**. Tab SQL pada antarmuka web Spark UI menampilkan diagram visual yang sama lengkap dengan jumlah baris nyata dan durasi waktu eksekusi setiap operator.
 
-**Catatan singkat sintaks Scala Spark:** Karena Spark sendiri ditulis dalam Scala, Anda akan sering membaca kode DataFrame Scala berdampingan dengan PySpark (Materi 9 opsional membahas Scala dan Java secara lengkap). Waspadai satu jebakan umum: kesetaraan kolom di Scala memakai `===` (dan `=!=`), bukan `==`, menulis `orders.filter($"status" == "paid")` menghasilkan `Boolean` Scala biasa, bukan ekspresi `Column`, sehingga gagal dikompilasi.
+**Catatan singkat sintaks Scala Spark:** Karena Spark sendiri ditulis dalam Scala, Anda akan sering membaca kode DataFrame Scala berdampingan dengan PySpark (Materi 10 opsional membahas Scala dan Java secara lengkap). Waspadai satu jebakan umum: kesetaraan kolom di Scala memakai `===` (dan `=!=`), bukan `==`, menulis `orders.filter($"status" == "paid")` menghasilkan `Boolean` Scala biasa, bukan ekspresi `Column`, sehingga gagal dikompilasi.
 
 > 🛠 **Coba sendiri (10 menit, Python).** DuckDB punya optimizer dengan gagasan pushdown yang sama. Simpan `orders.parquet` seperti di Modul 2.1 dan jalankan `duckdb.sql("EXPLAIN SELECT payment_method, count(*) FROM 'orders.parquet' WHERE status = 'delivered' GROUP BY payment_method")`, lalu cetak teks rencananya (`.fetchall()[0][1]`). Lalu jelaskan `SELECT * FROM 'orders.parquet'`. Temukan node scan di keduanya dan baca `Projections` dan `Filters`-nya.
 >
@@ -520,13 +520,110 @@ Di Databricks, tagihan bulanan Anda terdiri dari dua komponen: **Biaya VM Cloud 
 **Deployment Berbasis GitOps (Databricks Asset Bundles / DABs):** Sama seperti Modul 3.4 yang melarang ClickOps di konsol AWS, tim produksi tidak menjadwalkan job dengan mengklik manual di UI Databricks. Gunakan **Databricks Asset Bundles (`databricks.yml`)** atau **Terraform Databricks Provider** (`databricks_job`, `databricks_catalog`, `databricks_grants`) di dalam Git sehingga perintah `databricks bundle validate` dan `databricks bundle deploy -t prod` men-deploy Workflows, kebijakan ukuran klaster, dan hak akses Unity Catalog secara terotomasi dari CI/CD.
 
 ### 5. Praktik Langsung: Mencoba di Databricks Free Edition (Tanpa Kartu Kredit)
-Anda sudah menjalankan Apache Spark asli (`pyspark`) dan Delta Lake asli (`deltalake` / `delta-rs`) secara lokal di laptop Anda pada Modul 2.2 dan 3.1. Untuk mempraktikkan Unity Catalog, SQL Warehouses, Notebooks, dan Workflows langsung di antarmuka Databricks sungguhan dengan biaya **$0**:
-1. Buka `https://signup.databricks.com` dan pilih **Databricks Free Edition** (Databricks menyebutnya edisi tanpa biaya untuk pelajar dan penghobi; berjalan di komputasi serverless dengan batas pemakaian, dan Anda tidak butuh akun AWS, GCP, atau Azure sendiri).
-2. Di SQL Editor atau Notebook Python, jalankan SQL namespace 3 tingkat (`CREATE TABLE main.default.kopiku_orders USING DELTA CLUSTER BY (order_date) AS ...`), jalankan `DESCRIBE HISTORY main.default.kopiku_orders`, dan uji `SELECT * FROM main.default.kopiku_orders VERSION AS OF 0` untuk melihat mekanisme `_delta_log` dari Modul 2.2 bekerja nyata di dalam Unity Catalog!
+Materi berikutnya adalah lab lengkap yang sudah diuji untuk ini: tabel KopiKu Anda sendiri di workspace Databricks sungguhan yang gratis, tanpa kartu pembayaran.
 
 > 🛠 **Coba sendiri (20 menit, PySpark dari venv lab, Java 17).** Auto Loader butuh Databricks, tetapi gagasan intinya berjalan di Spark biasa: sebuah file stream mengingat di **checkpoint** file mana yang sudah dibacanya. Tulis tiga file JSON-lines kecil berisi masing-masing 4 pesanan ke `landing/`. Baca foldernya dengan `spark.readStream.schema("order_id LONG, status STRING, total_idr LONG").json("landing")`, tulis sebagai Parquet ke `bronze/` dengan `option("checkpointLocation", "chk")` dan `.trigger(availableNow=True)`, tunggu dengan `awaitTermination()`, lalu cetak jumlah `numInputRows` dari `query.recentProgress` dan jumlah baris `bronze/`. Tambahkan dua file lagi dan jalankan lagi; jalankan untuk ketiga kalinya tanpa ada yang baru; lalu timpa `orders-0.json` dengan pesanan yang dikoreksi (`order_id` baru) dengan nama yang sama dan jalankan untuk keempat kalinya.
 >
 > **Seharusnya Anda melihat:** `12` baris baru di run 1, `8` di run 2 (`20` di bronze), `0` di run 3, dan `0` lagi di run 4: file koreksi itu memakai nama yang sudah dikenal checkpoint, sehingga barisnya tidak pernah masuk dan tidak ada yang melaporkannya. Auto Loader berperilaku sama secara default, itulah sebabnya mitra harus mengirim koreksi sebagai file baru, dan menghapus checkpoint (yang memproses ulang semuanya) adalah sebuah keputusan, bukan perbaikan. Di Databricks Anda akan menulis `.format("cloudFiles")` dan mendapat inferensi skema serta penanganan kolom baru di atasnya. Diukur dengan Spark 4.3.0 dalam mode lokal.
+
+## @lesson KopiKu di Databricks sungguhan, gratis {optional}
+> **Singkatnya:** Anda menaruh pesanan KopiKu di workspace Databricks sungguhan, membangun tabel bronze, silver, dan gold, memeriksa bahwa angkanya cocok dengan Lab 0.2, lalu tidak sengaja menghapus data dan mengembalikannya. Sekitar 60 sampai 90 menit, tanpa kartu pembayaran.
+
+> **Status:** diukur di workspace Free Edition sungguhan pada 24 Desember 2026.
+
+**Biayanya:** nol. Free Edition tidak memakai kartu. Sebagai gantinya ada batas harian: kalau habis, komputernya berhenti sampai besok dan data Anda tetap ada.
+
+### Langkah 1: akun dan masuk
+
+1. Buka `https://signup.databricks.com` dan pilih **Personal: Get Free Edition**. Bukan "Work: Start a trial", yang berakhir setelah 28 hari.
+2. Setelah workspace Anda terbuka, salin alamatnya dari browser, sampai `.com`. Bentuknya seperti `https://dbc-1234abcd-5678.cloud.databricks.com`.
+3. Pasang perintah `databricks` dan masuk dengan alamat itu (Ubuntu dan WSL2; di macOS: `brew tap databricks/tap && brew install databricks`). Jendela browser akan meminta persetujuan Anda; tidak ada kata sandi yang diketik di terminal.
+
+```bash
+sudo apt install -y unzip curl
+curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sudo sh
+databricks auth login --host https://YOUR-ADDRESS --profile kopiku
+```
+
+Kalau perintahnya mencetak `Databricks skills are not installed`, abaikan: itu iklan untuk asisten AI, bukan error.
+
+### Langkah 2: tempat untuk tabel dan tempat untuk file
+
+Akun gratis punya satu **catalog**, namanya `workspace`. Di dalamnya Anda membuat **schema** (folder untuk tabel) dan **volume** (folder untuk file), lalu mengunggah pesanannya:
+
+```bash
+cd ~/projects/DECourse
+python3 labs/mod-3-1/databricks/lab.py run labs/mod-3-1/databricks/0_setup.sql
+databricks fs cp data/orders.csv dbfs:/Volumes/workspace/kopiku/landing/orders.csv --overwrite --profile kopiku
+```
+
+Perintah pertama bisa butuh beberapa detik: ia membangunkan **SQL warehouse** Anda, komputer yang menjalankan SQL. Lihat hasilnya di browser juga: **Catalog**, lalu `workspace`, `kopiku`, `landing`.
+
+### Langkah 3: bronze, salinan mentah
+
+```bash
+python3 labs/mod-3-1/databricks/lab.py run labs/mod-3-1/databricks/1_bronze.sql
+```
+
+Anda juga bisa menempel isi file `.sql` mana pun ini ke **SQL Editor** di browser lalu menekan Run. Hasilnya sama.
+
+### Langkah 4: silver, pesanan yang bersih
+
+Buka `labs/mod-3-1/databricks/2_silver.sql`. File itu sudah bisa berjalan, tetapi masih ada empat TODO. Tulis sendiri dan jalankan pemeriksa setelah tiap TODO; `FAIL` pertamanya memberi tahu yang berikutnya.
+
+```bash
+python3 labs/mod-3-1/databricks/lab.py run labs/mod-3-1/databricks/2_silver.sql
+python3 labs/mod-3-1/databricks/lab.py check
+```
+
+### Langkah 5: gold, satu baris per hari
+
+Isi TODO 5 di `labs/mod-3-1/databricks/3_gold.sql`, lalu:
+
+```bash
+python3 labs/mod-3-1/databricks/lab.py run labs/mod-3-1/databricks/3_gold.sql
+python3 labs/mod-3-1/databricks/lab.py check
+```
+
+### Langkah 6: kecelakaan, dan penyelamatannya
+
+Di SQL Editor, "lupakan" apa yang sedang Anda lakukan dan hapus semua pesanan yang sudah diantar. Lalu tanyakan riwayat tabelnya:
+
+```sql
+DELETE FROM workspace.kopiku.orders WHERE status = 'delivered';
+SELECT COUNT(*) FROM workspace.kopiku.orders;
+DESCRIBE HISTORY workspace.kopiku.orders;
+```
+
+Tersisa `1466` pesanan dari 3.582. Di riwayatnya, cari baris `DELETE` dan baca nomor versi **tepat sebelumnya**. (Databricks mungkin menambahkan baris `OPTIMIZE` sendiri di atasnya; ia merapikan file dan tidak mengubah data.) Di contoh berikut nomornya 1; pakai nomor Anda:
+
+```sql
+SELECT COUNT(*) FROM workspace.kopiku.orders VERSION AS OF 1;     -- 3582: datanya masih ada
+RESTORE TABLE workspace.kopiku.orders TO VERSION AS OF 1;
+```
+
+Ini berhasil karena Delta menyimpan file lama untuk sementara dan hanya mencatat file mana milik versi mana (Modul 2.2). Anda baru saja melakukannya di tempat yang sungguhan.
+
+:::ask Seorang rekan menghapus separuh tabel Delta sepuluh menit yang lalu. Apa yang Anda lakukan lebih dulu?
+@options
+meminta tim sumber mengirim ulang semua file
+* membaca DESCRIBE HISTORY, cari versi sebelumnya
+menjalankan ulang seluruh pipeline dari awal lagi
+@why
+Setiap perubahan membuat versi baru, dan file lamanya masih ada. Riwayat menunjukkan nomor versi terakhir yang baik, Anda memeriksanya dengan VERSION AS OF, dan RESTORE mengembalikannya dalam hitungan detik.
+:::
+
+> 🛠 **Coba sendiri (60 sampai 90 menit, terminal dan browser, butuh akun Databricks gratis).** Kerjakan langkah 1 sampai 6. Setelah penyelamatan, jalankan pemeriksa sekali lagi.
+>
+> **Seharusnya Anda melihat:** `8 passed, 0 failed`, dengan 3.582 pesanan, 30 hari, dan Rp 1.032.455.000, sama seperti di Lab 0.2 dan di BigQuery (Modul 2.6). Baris terakhirnya adalah **receipt** (tanda terima) untuk catatan atau README portofolio Anda. Tidak ada kode bukti aplikasi untuk ini, karena tidak semua orang bisa memakai akun Databricks.
+
+### Langkah 7: bersihkan
+
+```sql
+DROP SCHEMA workspace.kopiku CASCADE;
+```
+
+**Yang kini bisa Anda katakan di wawancara:** "Saya membangun tabel Delta bronze, silver, dan gold di Databricks dengan Unity Catalog, mencocokkannya dengan perhitungan lain, dan memulihkan tabel setelah DELETE yang salah dengan time travel."
 
 ## @part Membaca kode Spark dalam Scala dan Java
 
@@ -635,8 +732,8 @@ pytest labs/mod-3-1 -v       # seluruh pengujian akan gagal pada awalnya (membut
 - labs/mod-3-1/test_lab.py :: Suite pengujian otomatis (membangun dataset skew dan memverifikasi plan) :: test
 - labs/mod-3-1/requirements.txt :: Dependensi pyspark dan pytest :: config
 - labs/mod-3-1/reference/spark_lab.py :: Referensi solusi lengkap (jadikan pembanding setelah mencoba mandiri!) :: reference
-- labs/mod-3-1/scala/revenue_job.scala :: Contoh job Spark Scala untuk Materi 9 opsional :: data
-- labs/mod-3-1/scala/typo_job.scala :: Job Scala Materi 9 opsional dengan typo nama kolom untuk membaca stack trace JVM :: data
+- labs/mod-3-1/scala/revenue_job.scala :: Contoh job Spark Scala untuk Materi 10 opsional :: data
+- labs/mod-3-1/scala/typo_job.scala :: Job Scala Materi 10 opsional dengan typo nama kolom untuk membaca stack trace JVM :: data
 
 ### @deliverables
 - Seluruh 12 skenario pengujian di `test_lab.py` lulus dengan sukses

@@ -180,7 +180,7 @@ Whatever API you use (DataFrame, SQL), your query goes through the same engine, 
 
 Reading a plan is a core skill: use `df.explain("formatted")` and look at (a) the **join type**, (b) the **Exchange** nodes and their partitioning, (c) whether **filters and projections appear inside the scan** (pushdown, as in Module 2.1), and (d) the **partition counts**. The Spark UI's SQL tab shows the same plan with real row counts and times after execution.
 
-**A quick note on Scala Spark syntax:** Because Spark itself is written in Scala, you will often read Scala DataFrame jobs alongside PySpark (optional Lesson 9 covers Scala and Java in full). Watch for one common trap: Scala column equality uses `===` (and `=!=`), not `==`, writing `orders.filter($"status" == "paid")` evaluates to a plain Scala `Boolean` rather than a `Column` expression and fails to compile.
+**A quick note on Scala Spark syntax:** Because Spark itself is written in Scala, you will often read Scala DataFrame jobs alongside PySpark (optional Lesson 10 covers Scala and Java in full). Watch for one common trap: Scala column equality uses `===` (and `=!=`), not `==`, writing `orders.filter($"status" == "paid")` evaluates to a plain Scala `Boolean` rather than a `Column` expression and fails to compile.
 
 > 🛠 **Try it (10 min, Python).** DuckDB has an optimiser with the same pushdown ideas. Save `orders.parquet` as in Module 2.1 and run `duckdb.sql("EXPLAIN SELECT payment_method, count(*) FROM 'orders.parquet' WHERE status = 'delivered' GROUP BY payment_method")`, printing the plan text (`.fetchall()[0][1]`). Then explain `SELECT * FROM 'orders.parquet'`. Find the scan node in both and read its `Projections` and `Filters`.
 >
@@ -520,13 +520,110 @@ On Databricks, your cloud invoice has two parts: **Cloud VM + EBS/S3 cost** (pai
 **Deploying via GitOps (Databricks Asset Bundles / DABs):** Just as Module 3.4 forbade ClickOps in the AWS console, production teams never schedule jobs by clicking in the Databricks UI. Use **Databricks Asset Bundles (`databricks.yml`)** or the **Terraform Databricks Provider** (`databricks_job`, `databricks_catalog`, `databricks_grants`) in Git so `databricks bundle validate` and `databricks bundle deploy -t prod` deploy your Workflows, cluster policies, and Unity Catalog grants from CI/CD.
 
 ### 5. Hands-On: Practising on Databricks Free Edition (No Credit Card Required)
-You already run real Apache Spark (`pyspark`) and real Delta Lake (`deltalake` / `delta-rs`) locally on your laptop in Modules 2.2 and 3.1. To practise Unity Catalog, SQL Warehouses, Notebooks, and Workflows in the real Databricks UI for **$0**:
-1. Open `https://signup.databricks.com` and select **Databricks Free Edition** (Databricks describes it as a no-cost edition for students and hobbyists; it runs on serverless compute with usage limits, and you need no AWS, GCP or Azure account of your own).
-2. In the SQL Editor or a Python Notebook, run the 3-level namespace SQL (`CREATE TABLE main.default.kopiku_orders USING DELTA CLUSTER BY (order_date) AS ...`), run `DESCRIBE HISTORY main.default.kopiku_orders`, and test `SELECT * FROM main.default.kopiku_orders VERSION AS OF 0` to see the exact `_delta_log` mechanics from Module 2.2 running inside Unity Catalog!
+The next lesson is a complete, tested lab for this: your own KopiKu tables on a real, free Databricks workspace, with no payment card.
 
 > 🛠 **Try it (20 min, PySpark from the lab venv, Java 17).** Auto Loader needs Databricks, but its core idea runs in plain Spark: a file stream remembers in a **checkpoint** which files it has already read. Write three small JSON-lines files of 4 orders each into `landing/`. Read the folder with `spark.readStream.schema("order_id LONG, status STRING, total_idr LONG").json("landing")`, write it as Parquet to `bronze/` with `option("checkpointLocation", "chk")` and `.trigger(availableNow=True)`, wait with `awaitTermination()`, and print the sum of `numInputRows` over `query.recentProgress` and the row count of `bronze/`. Add two more files and run again; run a third time with nothing new; then overwrite `orders-0.json` with corrected orders (new `order_id`s) under the same name and run a fourth time.
 >
 > **You should see:** `12` new rows in run 1, `8` in run 2 (`20` in bronze), `0` in run 3, and `0` again in run 4: the corrected file has a name the checkpoint already knows, so its rows never arrive and nothing reports it. Auto Loader behaves the same way by default, which is why partners must send corrections as new files, and why deleting the checkpoint (which reprocesses everything) is a decision, not a fix. On Databricks you would write `.format("cloudFiles")` and get schema inference and new-column handling on top. Measured with Spark 4.3.0 in local mode.
+
+## @lesson KopiKu on real Databricks, free {optional}
+> **In short:** You put the KopiKu orders on a real Databricks workspace, build bronze, silver and gold tables, check that the numbers match Lab 0.2, then delete data by accident and bring it back. About 60 to 90 minutes, no payment card.
+
+> **Status:** measured on a real Free Edition workspace on 24 December 2026.
+
+**What it costs:** nothing. Free Edition has no card. It has a daily limit instead: if you use it up, the computers pause until the next day and your data stays.
+
+### Step 1: account and sign-in
+
+1. Open `https://signup.databricks.com` and choose **Personal: Get Free Edition**. Not "Work: Start a trial", which ends after 28 days.
+2. When your workspace opens, copy its address from the browser, up to `.com`. It looks like `https://dbc-1234abcd-5678.cloud.databricks.com`.
+3. Install the `databricks` command and sign in with that address (Ubuntu and WSL2; on macOS: `brew tap databricks/tap && brew install databricks`). A browser window asks you to approve; no password goes into the terminal.
+
+```bash
+sudo apt install -y unzip curl
+curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sudo sh
+databricks auth login --host https://YOUR-ADDRESS --profile kopiku
+```
+
+If the command prints `Databricks skills are not installed`, ignore it: that is an advertisement for AI assistants, not an error.
+
+### Step 2: a place for tables and a place for files
+
+A free account has one **catalog**, called `workspace`. Inside it you make a **schema** (a folder for tables) and a **volume** (a folder for files), then upload the orders:
+
+```bash
+cd ~/projects/DECourse
+python3 labs/mod-3-1/databricks/lab.py run labs/mod-3-1/databricks/0_setup.sql
+databricks fs cp data/orders.csv dbfs:/Volumes/workspace/kopiku/landing/orders.csv --overwrite --profile kopiku
+```
+
+The first command can take some seconds: it wakes your **SQL warehouse**, the computer that runs your SQL. Look at the result in the browser too: **Catalog**, then `workspace`, `kopiku`, `landing`.
+
+### Step 3: bronze, the raw copy
+
+```bash
+python3 labs/mod-3-1/databricks/lab.py run labs/mod-3-1/databricks/1_bronze.sql
+```
+
+You can also paste any of these `.sql` files into the **SQL Editor** in the browser and press Run. The result is the same.
+
+### Step 4: silver, the clean orders
+
+Open `labs/mod-3-1/databricks/2_silver.sql`. It runs as it is, but four TODOs are missing. Write them yourself and run the checker after each one; its first `FAIL` tells you what is next.
+
+```bash
+python3 labs/mod-3-1/databricks/lab.py run labs/mod-3-1/databricks/2_silver.sql
+python3 labs/mod-3-1/databricks/lab.py check
+```
+
+### Step 5: gold, one row per day
+
+Fill in TODO 5 in `labs/mod-3-1/databricks/3_gold.sql`, then:
+
+```bash
+python3 labs/mod-3-1/databricks/lab.py run labs/mod-3-1/databricks/3_gold.sql
+python3 labs/mod-3-1/databricks/lab.py check
+```
+
+### Step 6: an accident, and the rescue
+
+In the SQL Editor, "forget" what you are doing and delete every delivered order. Then ask the table for its history:
+
+```sql
+DELETE FROM workspace.kopiku.orders WHERE status = 'delivered';
+SELECT COUNT(*) FROM workspace.kopiku.orders;
+DESCRIBE HISTORY workspace.kopiku.orders;
+```
+
+`1466` orders are left out of 3,582. In the history, find the line `DELETE` and read the number of the version **just before it**. (Databricks may add an `OPTIMIZE` line of its own above; it tidies files and changes no data.) In the example below that number is 1; use yours:
+
+```sql
+SELECT COUNT(*) FROM workspace.kopiku.orders VERSION AS OF 1;     -- 3582: the data is still there
+RESTORE TABLE workspace.kopiku.orders TO VERSION AS OF 1;
+```
+
+This works because Delta keeps the old files for a while and only writes down which files belong to which version (Module 2.2). You have just done it on the real thing.
+
+:::ask A colleague deleted half of a Delta table ten minutes ago. What do you do first?
+@options
+ask the source team to send all the files again
+* read DESCRIBE HISTORY and find the version before
+run the whole pipeline again from the beginning
+@why
+Every change makes a new version, and the old files are still there. The history shows the number of the last good version, you check it with VERSION AS OF, and RESTORE brings it back in seconds.
+:::
+
+> 🛠 **Try it (60 to 90 min, terminal and browser, needs a free Databricks account).** Do steps 1 to 6. After the rescue, run the checker one last time.
+>
+> **You should see:** `8 passed, 0 failed`, with 3,582 orders, 30 days and Rp 1,032,455,000, the same as in Lab 0.2 and on BigQuery (Module 2.6). The last line is a **receipt** for your notes or portfolio README. There is no app proof code for it, because not everybody can use a Databricks account.
+
+### Step 7: clean up
+
+```sql
+DROP SCHEMA workspace.kopiku CASCADE;
+```
+
+**What you can now say in an interview:** "I built bronze, silver and gold Delta tables on Databricks with Unity Catalog, reconciled them with an independent calculation, and restored a table after a wrong DELETE with time travel."
 
 ## @part Reading Spark code in Scala and Java
 
@@ -635,8 +732,8 @@ pytest labs/mod-3-1 -v       # all fail at first (about 20 seconds once implemen
 - labs/mod-3-1/test_lab.py :: The tests (they build a skewed dataset) :: test
 - labs/mod-3-1/requirements.txt :: pyspark and pytest :: config
 - labs/mod-3-1/reference/spark_lab.py :: One possible solution (try first!) :: reference
-- labs/mod-3-1/scala/revenue_job.scala :: Optional Lesson 9 Scala Spark example job :: data
-- labs/mod-3-1/scala/typo_job.scala :: Optional Lesson 9 Scala job with a column typo for reading JVM traces :: data
+- labs/mod-3-1/scala/revenue_job.scala :: Optional Lesson 10 Scala Spark example job :: data
+- labs/mod-3-1/scala/typo_job.scala :: Optional Lesson 10 Scala job with a column typo for reading JVM traces :: data
 
 ### @deliverables
 - All 12 tests pass
