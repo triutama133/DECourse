@@ -1,0 +1,18 @@
+-- Mission 3: change a table that five teams use, while they keep working. Read the rules first; the checker plays the whole story.
+--
+--   Today:  orders(order_id, store_id, ordered_at, status, total). total is TEXT, in four forms: 'Rp 25.000', 'Rp25.000', '25000', 'Rp 25.000,00'
+--           (dots are thousands, a comma starts the cents). Some rows have no usable total: '', 'n/a', 'free'.
+--   Goal:   a column total_idr BIGINT with whole rupiah, and no column total any more.
+--
+--   1. 1_expand.sql    adds total_idr. The five old queries (labs/mod-5-1/m3_teams/) and the old program, which knows only the old columns, still work.
+--   2. 2_backfill.sql  fills total_idr for the rows without it. An unusable text stays NULL. A number that is already there is never changed.
+--   3. 3_ready.sql     one query with the columns (reason, detail): one row for every reason NOT to remove the old column yet.
+--                        'old query'      detail = team          a team whose queries of the last 7 days in query_log (counted from the newest line)
+--                                                                still use the column total, or read SELECT * (then they get it too)
+--                        'not converted'  detail = order_id      the text is usable, but total_idr is NULL
+--                        'different'      detail = order_id      text and number do not say the same
+--   4. new/<team>.sql  the five queries with total_idr: exactly the same answers, before and after step 5.
+--   5. 4_contract.sql  removes the column total, and nothing else.
+--   6. Files 1, 2 and 4 can each run twice in a row.
+
+-- TODO step 1: add the new column

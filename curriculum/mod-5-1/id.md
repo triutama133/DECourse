@@ -1,7 +1,7 @@
 ---
 title: Misi Perusahaan Besar: KopiKu Tumbuh Menjadi 500 Toko
 duration: satu atau dua malam per misi
-summary: Misi opsional untuk dikerjakan setelah capstone. KopiKu kini punya 500 toko dan beberapa tim data, dan masalah jenis baru muncul: uji coba yang tidak boleh menyentuh laporan asli, data pelanggan yang bisa dilihat terlalu banyak orang, dan misi lain yang akan menyusul. Anda mendapat aturan dan pemeriksa; solusinya Anda tulis di komputer sendiri, gratis.
+summary: Misi opsional untuk dikerjakan setelah capstone. KopiKu kini punya 500 toko dan beberapa tim data, dan masalah jenis baru muncul: uji coba yang tidak boleh menyentuh laporan asli, data pelanggan yang bisa dilihat terlalu banyak orang, tabel yang dipakai lima tim dan harus Anda ubah, dan misi lain yang akan menyusul. Anda mendapat aturan dan pemeriksa; solusinya Anda tulis di komputer sendiri, gratis.
 why: Proyek kecil mengajari Anda membuat pipeline berjalan. Di perusahaan besar, sebagian besar pipeline sudah berjalan. Yang sulit adalah mengubahnya tanpa merusak pekerjaan orang lain. Pewawancara menanyakan hal ini, dan tidak banyak kursus pemula yang memberi kesempatan melatihnya.
 ---
 
@@ -9,6 +9,7 @@ why: Proyek kecil mengajari Anda membuat pipeline berjalan. Di perusahaan besar,
 - Menjalankan satu pipeline di dua environment, dev dan produksi, dengan semua perbedaan di file config
 - Menahan proses di produksi sampai kode dan config yang persis sama lulus di dev
 - Memberi setiap pekerjaan di perusahaan persis akses yang dibutuhkan di PostgreSQL, dan membuktikan apa yang tidak bisa dilihat setiap orang
+- Mengganti kolom yang dipakai lima tim, selangkah demi selangkah, tanpa merusak pekerjaan siapa pun
 - Menjelaskan kepada pewawancara bagaimana perubahan berjalan dari laptop Anda ke produksi, dan apa yang menghentikan perubahan yang buruk
 
 ## @prereq
@@ -268,6 +269,138 @@ Snowflake, BigQuery, dan Databricks punya gagasan yang sama dengan nama lain: ma
 
 **Yang kini bisa Anda katakan saat wawancara:** "Saya mengganti akses terbuka dengan least privilege di PostgreSQL: hak hanya untuk grup, view tanpa data pribadi, hak per kolom untuk support, dan row-level security sehingga setiap manajer hanya melihat tokonya sendiri. Saya mengujinya dengan login sebagai setiap orang, dan saya juga menguji apa yang tidak boleh mereka lihat."
 
+## @lesson Misi 3: mengubah tabel yang dipakai lima tim {optional}
+> **Intinya:** tabel bersama tidak pernah diubah dalam satu lompatan. Anda **menambah** kolom baru, **mengisinya**, membiarkan setiap tim **pindah**, dan baru setelah itu **membuang** yang lama. Setelah setiap langkah, semuanya tetap berjalan.
+
+### Ceritanya
+Programmer pertama KopiKu menyimpan total pesanan sebagai teks: `Rp 25.000`. Setiap tim yang ingin menghitungnya perlu ekspresi panjang untuk mengubah teks itu menjadi angka. Anda menginginkan kolom angka sungguhan, `total_idr`.
+
+"Gampang," kata seorang rekan, "nanti malam saya ganti nama kolomnya." Tetapi lima tim membaca tabel ini, dan sebuah program menulis ke dalamnya setiap menit. Kalau nama kolom diganti pukul 22.00, program itu berhenti pukul 22.01, dan pukul 9.00 lima laporan rusak. Tidak ada yang berbuat salah. Mereka memakai apa yang kemarin masih ada.
+
+Tabel yang dibaca orang lain adalah sebuah **janji**. Anda boleh mengubahnya, tetapi tidak mendadak.
+
+### Persiapan
+```bash
+cp -r labs/mod-5-1/starter/m3 ~/bigco/
+python3 labs/mod-5-1/check.py ~/bigco --mission 3
+```
+
+Anda akan melihat `Summary: 1 passed, 1 failed`. Misi ini hanya perlu DuckDB. Sebuah alat bantu menjalankan file Anda pada database latihan yang baru, sehingga Anda bisa melihat hasil setiap langkah:
+
+> 🛠 **Coba sendiri (5 menit, di terminal Anda).** Lihat tabelnya sebelum Anda mengubahnya:
+> `python3 labs/mod-5-1/run_sql.py ~/bigco 1_expand.sql`
+> **Seharusnya Anda melihat:** 8 baris pertama dari 3.000 pesanan. Kolom `total` berisi teks dalam bentuk yang berbeda-beda, misalnya `Rp 496.000` dan `822000`. Setelah langkah 1 Anda tulis, jalankan lagi baris yang sama: ada kolom baru yang isinya `None`.
+
+### Tambah, pindah, buang
+Cara kerja ini punya nama: **expand and contract** (perluas lalu ciutkan). Ada juga yang menyebutnya parallel change.
+
+| Langkah | Yang Anda lakukan | Siapa yang merasakannya? | Bisa kembali? |
+|---|---|---|---|
+| 1. Expand | menambah `total_idr`, masih kosong | tidak ada | ya, buang lagi |
+| 2. Backfill | mengisinya untuk baris lama | tidak ada | ya, buang lagi |
+| 3. Pindah | program dan lima tim beralih ke `total_idr`, satu per satu | setiap tim, pada harinya sendiri | ya, per tim |
+| 4. Contract | membuang `total` | tidak ada, kalau langkah 3 benar-benar selesai | **tidak** |
+
+Selama kedua kolom ada, program baru menulis **keduanya**. Itu sedikit pekerjaan tambahan selama beberapa minggu, dan hasilnya adalah waktu: tidak ada tim yang harus berubah di hari yang sama dengan tim lain.
+
+:::ask Anda menambah kolom baru sebagai `total_idr BIGINT NOT NULL`. Program yang menambahkan pesanan belum mengenal kolom baru itu. Apa yang terjadi?
+@options
+tidak ada, karena kolomnya baru dan masih kosong
+* program berhenti dengan error: ia tidak memberi nilai untuk kolom yang wajib diisi
+database mengisi 0 sendiri untuk setiap pesanan baru
+@why
+`NOT NULL` adalah aturan untuk semua program yang menulis, termasuk yang belum Anda ubah. Tambahkan kolomnya tanpa aturan itu. Kalau semua program sudah mengisinya, aturannya bisa ditambahkan kemudian.
+:::
+
+### Backfill: mengisi masa lalu
+**Backfill** berarti mengisi baris lama belakangan. Tiga aturan membuatnya aman:
+- Isi hanya yang kosong (`WHERE total_idr IS NULL`). Baris yang sudah punya angka ditulis oleh program baru, dan program itu lebih tahu.
+- Backfill bisa dijalankan lagi. Program lama terus menambah baris tanpa angka sampai ia diganti, jadi Anda akan perlu menjalankannya untuk kedua kali.
+- Teks tanpa angka (`''`, `n/a`, `free`) tetap `NULL`. Jangan pernah menulis 0: nol adalah sebuah harga, sedangkan `NULL` berkata "kami tidak tahu".
+
+Hati-hati dengan teksnya. Di Indonesia titik memisahkan ribuan dan koma mengawali sen. Kalau Anda membuang begitu saja semua yang bukan angka, `Rp 25.000,00` menjadi 2500000: seratus kali terlalu besar, tanpa error.
+
+:::drill python Dari teks ke rupiah
+Tulis `to_rupiah(text)`. Fungsi ini mengembalikan bilangan bulat untuk bentuk `Rp 25.000`, `Rp25.000`, `25000`, dan `Rp 25.000,00`. Untuk teks tanpa angka ia mengembalikan `None`.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("to_rupiah") ## Definisikan to_rupiah(text).
+to_rupiah("Rp 25.000") == 25000 ## Titik memisahkan ribuan.
+to_rupiah("Rp1.250.000") == 1250000 ## Tanpa spasi, dua titik.
+to_rupiah("25000") == 25000 ## Hanya angka.
+to_rupiah("Rp 25.000,00") == 25000 ## Bagian setelah koma adalah sen, bukan ribuan.
+to_rupiah("n/a") is None ## Tidak ada angka: None, bukan 0.
+to_rupiah("") is None ## Teks kosong juga.
+@hint
+Ambil dulu bagian sebelum koma: `text.split(",")[0]`. Lalu buang `Rp`, titik, dan spasi. `digits.isdigit()` memberi tahu apakah masih ada angka yang tersisa.
+@solution
+def to_rupiah(text):
+    digits = text.split(",")[0].replace("Rp", "").replace(".", "").strip()
+    return int(digits) if digits.isdigit() else None
+:::
+
+### Siapa yang masih membaca kolom lama?
+Inilah pertanyaan yang sering dilupakan. Anda sudah mengirim pesan, semua menjawab "ya, sudah", dan tetap saja ada satu laporan yang terlupa. Jangan bertanya kepada orang, bertanyalah kepada **query log**. Setiap database besar punya catatan ini: siapa menjalankan query apa, dan kapan.
+
+Di misi ini catatannya adalah tabel `query_log(team, ran_at, query_text)`. Anda mencari `total` di dalam teksnya. Ada tiga jebakan:
+- `LIKE '%total%'` juga menemukan `total_idr`, sehingga Anda akan menunggu selamanya. Yang Anda cari adalah kata utuh: `regexp_matches(lower(query_text), '\btotal\b')`. Tanda `\b` berarti "tepi sebuah kata".
+- `SELECT *` tidak menyebut nama kolomnya, tetapi membacanya.
+- Baris log dari bulan lalu bukan alasan untuk menunggu. Lihat 7 hari terakhir saja.
+
+:::drill python Apakah query ini masih membaca kolom lama?
+Tulis `reads_old(query)`. Fungsi ini mengembalikan `True` kalau query memakai kata `total` (huruf besar atau kecil), atau kalau ia membaca `SELECT *`. `total_idr` dan `COUNT(*)` tidak masalah. Baris `import re` sudah tersedia.
+@starter
+import re
+
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("reads_old") ## Definisikan reads_old(query).
+reads_old("SELECT total FROM orders") == True ## Kolom lama.
+reads_old("SELECT MAX(Total) FROM orders") == True ## Huruf besar tidak ada bedanya di SQL.
+reads_old("SELECT total_idr FROM orders") == False ## Kolom baru.
+reads_old("SELECT * FROM orders") == True ## Semua kolom: termasuk yang lama.
+reads_old("SELECT COUNT(*) FROM orders") == False ## Ini menghitung baris, tidak membaca kolom apa pun.
+@hint
+Pakai `q = query.lower()`. Dua pencarian dengan `or`: `re.search(r"\btotal\b", q)` dan `re.search(r"select\s+\*", q)`. Bungkus hasilnya dengan `bool(...)`.
+@solution
+import re
+
+
+def reads_old(query):
+    q = query.lower()
+    return bool(re.search(r"\btotal\b", q) or re.search(r"select\s+\*", q))
+:::
+
+:::talk Semua orang bilang "sudah"
+@teacher Kelima tim sudah menjawab pesan Anda: "kami memakai kolom baru". Hari ini Jumat sore. File `4_contract.sql` Anda berisi satu baris, dan sudah siap.
+@ask Apa yang Anda lakukan lebih dulu?
+@choice Jalankan sekarang, karena kelima tim sudah bilang ya | Mereka bersungguh-sungguh. Tetapi laporan yang berjalan sebulan sekali mudah terlupa, dan langkah ini tidak bisa dibatalkan. Coba lagi.
+@choice * Jalankan 3_ready.sql, dan buang kolomnya hanya kalau hasilnya nol baris | Ya. Query log tahu apa yang dilupakan orang. Dan kalau masih ada satu tim di daftar itu, Anda tahu siapa yang harus dihubungi.
+@choice Kirim satu pesan lagi, supaya benar-benar yakin | Pesan kedua akan mendapat jawaban yang sama dengan yang pertama. Anda perlu fakta, bukan janji. Coba lagi.
+@teacher Dan kalau daftarnya kosong pada Jumat sore? Berarti Senin pagi pun kosong, saat semua orang ada untuk membantu kalau terjadi sesuatu. Langkah yang tidak bisa dibatalkan boleh menunggu waktu yang baik.
+:::
+
+### File-filenya
+Aturan lengkapnya ada di bagian atas `~/bigco/m3/1_expand.sql`. Yang Anda tulis:
+
+1. `1_expand.sql`: menambah kolom.
+2. `2_backfill.sql`: mengisinya.
+3. `3_ready.sql`: satu baris untuk setiap alasan menunggu. Nol baris berarti "silakan".
+4. `new/finance.sql` dan empat lainnya: lima query milik tim-tim itu dengan kolom baru. Yang lama ada di `labs/mod-5-1/m3_teams/`. Jawabannya harus persis sama.
+5. `4_contract.sql`: membuang kolom lama.
+
+Pemeriksa memainkan seluruh ceritanya: program lama menambah pesanan di antara langkah Anda, program baru mulai, dan tim-tim pindah satu per satu.
+
+> 💡 **Jeda latihan:** tulis langkah 1 dan 2 dulu, lalu jalankan pemeriksa. Lihat query finance: ekspresi yang Anda perlukan untuk backfill sudah ada di sana.
+
+### Cara perusahaan besar melakukannya
+Langkahnya sama, selama berminggu-minggu. Alat seperti Flyway, Liquibase, atau dbt menjalankan file bernomor secara berurutan dan mengingat mana yang sudah berjalan. Aturan "tambah, jangan ganti nama" menjadi bagian dari banyak **data contract** (Modul 2.5). Pada tabel dengan miliaran baris, backfill berjalan dalam bagian-bagian kecil supaya tidak menghalangi yang lain.
+
+**Yang kini bisa Anda katakan saat wawancara:** "Saya mengganti kolom teks yang dipakai lima tim dengan kolom angka, tanpa downtime: expand, dual write, backfill yang bisa dijalankan ulang, lima query dengan hasil yang terbukti sama, dan kolom lama baru saya buang setelah query log menunjukkan bahwa selama seminggu tidak ada yang membacanya."
+
 ## @lab Lab: misi-misinya
 Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pemeriksa. Kerjakan dengan kecepatan yang Anda suka.
 
@@ -280,7 +413,10 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 6. **Misi 2, tutup.** Salin `labs/mod-5-1/starter/m2` ke `~/bigco`, baca `labs/mod-5-1/m2_setup.sql`, lalu tulis aturan 2 di `~/bigco/m2/grants.sql`. Jalankan pemeriksa dengan `--mission 2`.
 7. **Misi 2, buka.** Tulis aturan 3, 4, dan 5, satu grup setiap kali. Setelah masing-masing, lihat dari mata orang itu dengan `ask_as.py`.
 8. **Misi 2, baris.** Tulis aturan 6 paling akhir. Kalau analis tiba-tiba melihat nol baris, Anda tahu policy mana yang belum ada.
-9. **Bukti.** Setelah `--mission all` lulus, jalankan `python3 scripts/prove.py mod-5-1 ~/bigco`.
+9. **Misi 3, tambah.** Salin `labs/mod-5-1/starter/m3` ke `~/bigco`. Tulis `1_expand.sql` dan `2_backfill.sql`, lalu lihat hasilnya dengan `run_sql.py`.
+10. **Misi 3, siap?** Tulis `3_ready.sql`: mulai dari dua alasan tentang angka, lalu alasan tentang query log.
+11. **Misi 3, pindah dan buang.** Tulis lima query di `new/`, dan terakhir `4_contract.sql`.
+12. **Bukti.** Setelah `--mission all` lulus, jalankan `python3 scripts/prove.py mod-5-1 ~/bigco`.
 
 ### @files
 - labs/mod-5-1/starter/m1/pipeline.py :: Misi 1: file kerja Anda, dengan enam aturan di bagian atas :: starter
@@ -288,9 +424,18 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 - labs/mod-5-1/starter/m2/grants.sql :: Misi 2: file kerja Anda, dengan enam aturan di bagian atas :: starter
 - labs/mod-5-1/m2_setup.sql :: Misi 2: database dan hak akses hari ini :: data
 - labs/mod-5-1/ask_as.py :: Misi 2: jalankan query sebagai salah satu orang di KopiKu :: config
+- labs/mod-5-1/starter/m3/1_expand.sql :: Misi 3: langkah 1, dengan semua aturan di bagian atas :: starter
+- labs/mod-5-1/starter/m3/2_backfill.sql :: Misi 3: langkah 2 :: starter
+- labs/mod-5-1/starter/m3/3_ready.sql :: Misi 3: langkah 3 :: starter
+- labs/mod-5-1/starter/m3/4_contract.sql :: Misi 3: langkah terakhir :: starter
+- labs/mod-5-1/starter/m3/new/finance.sql :: Misi 3: salah satu dari lima query baru :: starter
+- labs/mod-5-1/m3_teams/finance.sql :: Misi 3: salah satu dari lima query lama :: data
+- labs/mod-5-1/run_sql.py :: Misi 3: jalankan file Anda pada database latihan yang baru :: config
 - labs/mod-5-1/check.py :: Pemeriksa: satu bagian per misi, tiga tingkat petunjuk :: test
 - labs/mod-5-1/check_m1.py :: Pemeriksaan untuk misi 1 :: test
 - labs/mod-5-1/check_m2.py :: Pemeriksaan untuk misi 2 :: test
+- labs/mod-5-1/check_m3.py :: Pemeriksaan untuk misi 3 :: test
+- labs/mod-5-1/m3_data.py :: Membuat tabel dan query log untuk misi 3 :: config
 - labs/mod-5-1/m2_db.py :: Menjalankan PostgreSQL terpisah untuk misi 2 :: config
 - labs/mod-5-1/fetch_data.py :: Membuat data penjualan tiga hari untuk 500 toko dan memeriksa hash-nya :: config
 - labs/mod-5-1/requirements.txt :: DuckDB, dan PostgreSQL untuk misi 2 :: config
@@ -300,6 +445,7 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 - Anda bisa menjelaskan mengapa dev dan prod menjalankan kode yang sama, dan di mana perbedaannya disimpan
 - Anda bisa menjelaskan apa saja yang dicakup sidik jari, dan mengapa perubahan config juga harus menutup gerbang
 - Untuk setiap grup dari empat grup itu, Anda bisa menyebutkan apa yang bisa dilihat, apa yang tidak, dan baris `grants.sql` mana yang menentukannya
+- Anda bisa menjelaskan dalam urutan apa tabel bersama diubah, dan langkah mana yang tidak bisa dibatalkan
 
 ### @verify
 ```bash
@@ -409,9 +555,26 @@ Orang akan selalu berbuat salah, jadi beri kesalahan itu tempat yang tidak berba
 
 > Hak yang diberikan kepada seseorang "untuk satu sore saja" mudah terlupa. Di misi ini ada satu yang umurnya sudah dua tahun.
 
+### Dalam urutan apa Anda mengganti kolom yang dibaca tim lain?
+- [ ] Ganti nama kolomnya di malam hari, lalu beri tahu semua tim nama barunya di pagi hari
+- [ ] Buang kolom lama, tambah kolom baru, lalu isi lagi semuanya dari file-file sumbernya
+- [x] Tambah kolom baru, isi, biarkan setiap tim pindah, dan buang kolom lama paling akhir
+- [ ] Buat salinan tabel untuk masing-masing tim, sehingga semua orang punya versi sendiri
+
+> Dalam urutan ini tidak ada saat ketika sesuatu yang kemarin berjalan tiba-tiba berhenti. Hanya langkah terakhir yang tidak bisa dibatalkan.
+
+### Semua tim bilang sudah pindah. Mengapa Anda tetap melihat query log sebelum membuang kolom lama?
+- [ ] Log itu mempercepat penghapusan, karena database jadi tahu baris mana yang dilewati
+- [x] Laporan yang terlupa masih membaca kolom itu, dan log menunjukkannya saat orang lupa
+- [ ] Database menolak membuang kolom sampai ada orang yang membaca seluruh isi query log
+- [ ] Log itu menyimpan salinan kolom lama, sehingga bisa dipulihkan lagi saat dibutuhkan
+
+> Orang menjawab dari ingatan. Log menunjukkan apa yang benar-benar berjalan. Laporan yang berjalan seminggu atau sebulan sekali biasanya yang dilupakan semua orang.
+
 ## @resources
 - [The Twelve-Factor App: Config](https://12factor.net/config)
 - [GitHub Docs: Mengelola environment untuk deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+- [Martin Fowler: Parallel Change (expand and contract)](https://martinfowler.com/bliki/ParallelChange.html)
 - [Dokumentasi PostgreSQL: Hak akses](https://www.postgresql.org/docs/16/ddl-priv.html)
 - [Dokumentasi PostgreSQL: Row Security Policies](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)
 - [Dokumentasi DuckDB: Transaksi](https://duckdb.org/docs/stable/sql/statements/transactions)

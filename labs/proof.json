@@ -641,24 +641,58 @@
    "labs/mod-5-1/check_m1.py",
    "labs/mod-5-1/check_m2.py",
    "labs/mod-5-1/m2_db.py",
-   "labs/mod-5-1/m2_setup.sql"
+   "labs/mod-5-1/m2_setup.sql",
+   "labs/mod-5-1/check_m3.py",
+   "labs/mod-5-1/m3_data.py",
+   "labs/mod-5-1/m3_teams/finance.sql",
+   "labs/mod-5-1/m3_teams/marketing.sql",
+   "labs/mod-5-1/m3_teams/stores.sql",
+   "labs/mod-5-1/m3_teams/audit.sql",
+   "labs/mod-5-1/m3_teams/support.sql"
   ],
   "work": [
    "{arg0}/m1/pipeline.py",
    "{arg0}/m1/config.json",
-   "{arg0}/m2/grants.sql"
+   "{arg0}/m2/grants.sql",
+   "{arg0}/m3/1_expand.sql",
+   "{arg0}/m3/2_backfill.sql",
+   "{arg0}/m3/3_ready.sql",
+   "{arg0}/m3/4_contract.sql",
+   "{arg0}/m3/new/finance.sql",
+   "{arg0}/m3/new/marketing.sql",
+   "{arg0}/m3/new/stores.sql",
+   "{arg0}/m3/new/audit.sql",
+   "{arg0}/m3/new/support.sql"
   ],
   "reference": [
    "labs/mod-5-1/reference/m1/pipeline.py",
    "labs/mod-5-1/reference/m1/config.json",
-   "labs/mod-5-1/reference/m2/grants.sql"
+   "labs/mod-5-1/reference/m2/grants.sql",
+   "labs/mod-5-1/reference/m3/1_expand.sql",
+   "labs/mod-5-1/reference/m3/2_backfill.sql",
+   "labs/mod-5-1/reference/m3/3_ready.sql",
+   "labs/mod-5-1/reference/m3/4_contract.sql",
+   "labs/mod-5-1/reference/m3/new/finance.sql",
+   "labs/mod-5-1/reference/m3/new/marketing.sql",
+   "labs/mod-5-1/reference/m3/new/stores.sql",
+   "labs/mod-5-1/reference/m3/new/audit.sql",
+   "labs/mod-5-1/reference/m3/new/support.sql"
   ],
   "arg": "workspace",
   "arg_example": "~/bigco",
   "starter": [
    "labs/mod-5-1/starter/m1/pipeline.py",
    "labs/mod-5-1/starter/m1/config.json",
-   "labs/mod-5-1/starter/m2/grants.sql"
+   "labs/mod-5-1/starter/m2/grants.sql",
+   "labs/mod-5-1/starter/m3/1_expand.sql",
+   "labs/mod-5-1/starter/m3/2_backfill.sql",
+   "labs/mod-5-1/starter/m3/3_ready.sql",
+   "labs/mod-5-1/starter/m3/4_contract.sql",
+   "labs/mod-5-1/starter/m3/new/finance.sql",
+   "labs/mod-5-1/starter/m3/new/marketing.sql",
+   "labs/mod-5-1/starter/m3/new/stores.sql",
+   "labs/mod-5-1/starter/m3/new/audit.sql",
+   "labs/mod-5-1/starter/m3/new/support.sql"
   ],
   "require_venv": true
  }

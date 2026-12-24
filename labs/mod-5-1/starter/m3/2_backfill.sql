@@ -1,0 +1,1 @@
+-- TODO step 2: fill total_idr for the rows that do not have it yet

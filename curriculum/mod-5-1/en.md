@@ -1,7 +1,7 @@
 ---
 title: Big Company Missions: KopiKu Grows to 500 Stores
 duration: one or two evenings per mission
-summary: Optional missions for after the capstones. KopiKu now has 500 stores and several data teams, and new kinds of problems appear: a test that must never touch real reports, customer data that too many people can see, and more missions to come. You get the rules and a checker; you write the solution on your own computer, for free.
+summary: Optional missions for after the capstones. KopiKu now has 500 stores and several data teams, and new kinds of problems appear: a test that must never touch real reports, customer data that too many people can see, a table that five teams use and you must change, and more missions to come. You get the rules and a checker; you write the solution on your own computer, for free.
 why: Small projects teach you to make a pipeline work. In a large company most pipelines already work. The hard part is changing them without breaking the work of other people. Interviewers ask about exactly this, and few beginner courses let you practise it.
 ---
 
@@ -9,6 +9,7 @@ why: Small projects teach you to make a pipeline work. In a large company most p
 - Run one pipeline in two environments, dev and production, with all differences in a config file
 - Block a production run until exactly the same code and config have passed in dev
 - Give each job in the company exactly the access it needs in PostgreSQL, and prove what each person cannot see
+- Replace a column that five teams use, step by step, so that nobody's work breaks
 - Explain to an interviewer how a change travels from your laptop to production, and what stops a bad one
 
 ## @prereq
@@ -268,6 +269,138 @@ Snowflake, BigQuery and Databricks have the same ideas with other names: masking
 
 **What you can now say in an interview:** "I replaced open access with least privilege in PostgreSQL: rights only for groups, a view without personal data, column rights for support, and row-level security so that each manager sees only their own stores. I tested it by logging in as each person, and I also tested what they must not see."
 
+## @lesson Mission 3: change a table that five teams use {optional}
+> **In short:** you never change a shared table in one jump. You **add** the new column, **fill** it, let every team **move**, and only then **remove** the old one. After each step everything still works.
+
+### The story
+The first programmer of KopiKu stored the total of an order as text: `Rp 25.000`. Every team that wants to calculate with it needs a long expression to turn the text into a number. You want a real number column, `total_idr`.
+
+"Easy," says a colleague, "I rename the column tonight." But five teams read this table, and a program writes to it every minute. If you rename the column at 22:00, the program stops at 22:01, and at 9:00 five reports are broken. Nobody did anything wrong. They used what was there yesterday.
+
+A table that others read is a **promise**. You can change it, but not suddenly.
+
+### Set up
+```bash
+cp -r labs/mod-5-1/starter/m3 ~/bigco/
+python3 labs/mod-5-1/check.py ~/bigco --mission 3
+```
+
+You should see `Summary: 1 passed, 1 failed`. This mission needs only DuckDB. A helper runs your files on a fresh practice database, so you can look at the result of each step:
+
+> 🛠 **Try it (5 min, in your own terminal).** Look at the table before you change it:
+> `python3 labs/mod-5-1/run_sql.py ~/bigco 1_expand.sql`
+> **You should see:** the first 8 of 3,000 orders. The column `total` has texts in different forms, such as `Rp 496.000` and `822000`. After you have written step 1, run the same line again: there is a new column, full of `None`.
+
+### Expand, move, contract
+This way of working has a name: **expand and contract**. Some people call it a parallel change.
+
+| Step | What you do | Who notices? | Can you go back? |
+|---|---|---|---|
+| 1. Expand | add `total_idr`, empty | nobody | yes, drop it |
+| 2. Backfill | fill it for the old rows | nobody | yes, drop it |
+| 3. Move | the program and the five teams change to `total_idr`, one by one | each team, on its own day | yes, team by team |
+| 4. Contract | remove `total` | nobody, if step 3 is really finished | **no** |
+
+While both columns exist, the new program writes **both**. That is a little extra work for a few weeks, and it buys you time: no team has to change on the same day as another team.
+
+:::ask You add the new column as `total_idr BIGINT NOT NULL`. The program that adds orders does not know the new column yet. What happens?
+@options
+nothing, because the column is new and still empty
+* the program stops with an error: it gives no value for a column that must have one
+the database fills in 0 by itself for each new order
+@why
+`NOT NULL` is a rule for every program that writes, also for the ones that you have not changed yet. Add the column without the rule. When everybody writes it, you can add the rule later.
+:::
+
+### Backfill: fill the past
+**Backfill** means: fill in old rows afterwards. Three rules make it safe:
+- Fill only what is empty (`WHERE total_idr IS NULL`). A row that already has a number was written by the new program, and that program knows better.
+- It can run again. The old program keeps adding rows without a number until it is replaced, so you will need a second run.
+- A text without a number (`''`, `n/a`, `free`) stays `NULL`. Never write 0: zero is a price, `NULL` says "we do not know".
+
+Careful with the text. In Indonesia a dot separates thousands and a comma starts the cents. If you simply remove everything that is not a digit, `Rp 25.000,00` becomes 2500000: one hundred times too much, and no error.
+
+:::drill python From text to rupiah
+Write `to_rupiah(text)`. It returns a whole number for the forms `Rp 25.000`, `Rp25.000`, `25000` and `Rp 25.000,00`. For a text without a number it returns `None`.
+@starter
+# write your function below this line
+
+@check
+defines("to_rupiah") ## Define to_rupiah(text).
+to_rupiah("Rp 25.000") == 25000 ## The dot separates thousands.
+to_rupiah("Rp1.250.000") == 1250000 ## No space, two dots.
+to_rupiah("25000") == 25000 ## Only digits.
+to_rupiah("Rp 25.000,00") == 25000 ## The part after the comma is cents, not thousands.
+to_rupiah("n/a") is None ## No number: None, not 0.
+to_rupiah("") is None ## An empty text too.
+@hint
+First take the part before the comma: `text.split(",")[0]`. Then remove `Rp`, the dots and the spaces. `digits.isdigit()` tells you if a number is left.
+@solution
+def to_rupiah(text):
+    digits = text.split(",")[0].replace("Rp", "").replace(".", "").strip()
+    return int(digits) if digits.isdigit() else None
+:::
+
+### Who still reads the old column?
+This is the question that people forget. You sent a message, everybody said "yes, done", and still one report was forgotten. Do not ask people, ask the **query log**. Every large database keeps one: who ran which query, and when.
+
+In this mission the log is the table `query_log(team, ran_at, query_text)`. You look for `total` in the text. There are three traps:
+- `LIKE '%total%'` also finds `total_idr`, so you would wait for ever. You want the whole word: `regexp_matches(lower(query_text), '\btotal\b')`. The sign `\b` means "the edge of a word".
+- `SELECT *` does not name the column, but reads it.
+- A log line from last month is not a reason to wait. Look at the last 7 days only.
+
+:::drill python Does this query still read the old column?
+Write `reads_old(query)`. It returns `True` if the query uses the word `total` (large or small letters), or if it reads `SELECT *`. `total_idr` and `COUNT(*)` are fine. The line `import re` is already there.
+@starter
+import re
+
+# write your function below this line
+
+@check
+defines("reads_old") ## Define reads_old(query).
+reads_old("SELECT total FROM orders") == True ## The old column.
+reads_old("SELECT MAX(Total) FROM orders") == True ## Capital letters make no difference in SQL.
+reads_old("SELECT total_idr FROM orders") == False ## The new column.
+reads_old("SELECT * FROM orders") == True ## All columns: also the old one.
+reads_old("SELECT COUNT(*) FROM orders") == False ## This counts rows, it reads no column.
+@hint
+Work with `q = query.lower()`. Two searches with `or`: `re.search(r"\btotal\b", q)` and `re.search(r"select\s+\*", q)`. Put `bool(...)` around the result.
+@solution
+import re
+
+
+def reads_old(query):
+    q = query.lower()
+    return bool(re.search(r"\btotal\b", q) or re.search(r"select\s+\*", q))
+:::
+
+:::talk Everybody says "done"
+@teacher All five teams have answered your message: "we use the new column". It is Friday afternoon. Your file `4_contract.sql` has one line, and it is ready.
+@ask What do you do first?
+@choice Run it now, because all five teams have said yes | They mean it. But a report that runs once a month is easily forgotten, and this step cannot be undone. Try again.
+@choice * Run 3_ready.sql, and remove the column only if it gives no rows | Yes. The query log knows what people forget. And if one team is still in the list, you have a name to phone.
+@choice Send one more message, to be really sure | A second message gives the same answer as the first one. You need a fact, not a promise. Try again.
+@teacher And if the list is empty on Friday afternoon? Then it is also empty on Monday morning, when everybody is there to help if something goes wrong. A step that you cannot undo can wait for a good moment.
+:::
+
+### The files
+The exact rules are at the top of `~/bigco/m3/1_expand.sql`. You write:
+
+1. `1_expand.sql`: add the column.
+2. `2_backfill.sql`: fill it.
+3. `3_ready.sql`: one row for every reason to wait. No rows means "go".
+4. `new/finance.sql` and four more: the five queries of the teams with the new column. The old ones are in `labs/mod-5-1/m3_teams/`. The answers must be exactly the same.
+5. `4_contract.sql`: remove the old column.
+
+The checker plays the whole story: the old program adds orders between your steps, the new program starts, the teams move one by one.
+
+> 💡 **Practice pause:** write steps 1 and 2 first and run the checker. Look at the finance query: it already has the expression that you need for the backfill.
+
+### How large companies do this
+The same steps, over weeks. Tools such as Flyway, Liquibase or dbt run the numbered files in order and remember which ones have run. The rule "add, never rename" is part of many **data contracts** (Module 2.5). In a table with billions of rows the backfill runs in small parts, so that it does not block the others.
+
+**What you can now say in an interview:** "I replaced a text column that five teams used with a numeric one, without downtime: expand, dual write, backfill that can run again, five queries with proven equal results, and I removed the old column only when the query log showed that nobody had read it for a week."
+
 ## @lab Lab: the missions
 Each mission has its own folder in your workspace `~/bigco` and its own part of the checker. Do them in any speed you like.
 
@@ -280,7 +413,10 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 6. **Mission 2, close.** Copy `labs/mod-5-1/starter/m2` into `~/bigco`, read `labs/mod-5-1/m2_setup.sql`, and write rule 2 in `~/bigco/m2/grants.sql`. Run the checker with `--mission 2`.
 7. **Mission 2, open.** Write rules 3, 4 and 5, one group at a time. After each one, look through the eyes of that person with `ask_as.py`.
 8. **Mission 2, rows.** Write rule 6 last. When the analyst suddenly sees zero rows, you know which policy is missing.
-9. **Proof.** When `--mission all` passes, run `python3 scripts/prove.py mod-5-1 ~/bigco`.
+9. **Mission 3, add.** Copy `labs/mod-5-1/starter/m3` into `~/bigco`. Write `1_expand.sql` and `2_backfill.sql`, and look at the result with `run_sql.py`.
+10. **Mission 3, ready?** Write `3_ready.sql`: first the two reasons about the numbers, then the reason about the query log.
+11. **Mission 3, move and remove.** Write the five queries in `new/`, and last `4_contract.sql`.
+12. **Proof.** When `--mission all` passes, run `python3 scripts/prove.py mod-5-1 ~/bigco`.
 
 ### @files
 - labs/mod-5-1/starter/m1/pipeline.py :: Mission 1: your working file, with the six rules at the top :: starter
@@ -288,9 +424,18 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 - labs/mod-5-1/starter/m2/grants.sql :: Mission 2: your working file, with the six rules at the top :: starter
 - labs/mod-5-1/m2_setup.sql :: Mission 2: the database and the rights of today :: data
 - labs/mod-5-1/ask_as.py :: Mission 2: run a query as one of KopiKu's people :: config
+- labs/mod-5-1/starter/m3/1_expand.sql :: Mission 3: step 1, with all rules at the top :: starter
+- labs/mod-5-1/starter/m3/2_backfill.sql :: Mission 3: step 2 :: starter
+- labs/mod-5-1/starter/m3/3_ready.sql :: Mission 3: step 3 :: starter
+- labs/mod-5-1/starter/m3/4_contract.sql :: Mission 3: the last step :: starter
+- labs/mod-5-1/starter/m3/new/finance.sql :: Mission 3: one of the five new queries :: starter
+- labs/mod-5-1/m3_teams/finance.sql :: Mission 3: one of the five old queries :: data
+- labs/mod-5-1/run_sql.py :: Mission 3: run your files on a fresh practice database :: config
 - labs/mod-5-1/check.py :: The checker: one part per mission, three hint levels :: test
 - labs/mod-5-1/check_m1.py :: The checks of mission 1 :: test
 - labs/mod-5-1/check_m2.py :: The checks of mission 2 :: test
+- labs/mod-5-1/check_m3.py :: The checks of mission 3 :: test
+- labs/mod-5-1/m3_data.py :: Builds the table and the query log of mission 3 :: config
 - labs/mod-5-1/m2_db.py :: Starts the private PostgreSQL for mission 2 :: config
 - labs/mod-5-1/fetch_data.py :: Makes three days of sales for 500 stores and verifies their hash :: config
 - labs/mod-5-1/requirements.txt :: DuckDB, and PostgreSQL for mission 2 :: config
@@ -300,6 +445,7 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 - You can explain why dev and prod run the same code, and where their differences live
 - You can explain what the fingerprint covers, and why a changed config must close the gate too
 - You can say for each of the four groups what it can see, what it cannot see, and which line of `grants.sql` decides that
+- You can explain in which order you change a shared table, and which step cannot be undone
 
 ### @verify
 ```bash
@@ -409,9 +555,26 @@ People will always make mistakes, so give the mistakes a harmless place to happe
 
 > Rights given to a person "for one afternoon" are easy to forget. In this mission one of them was two years old.
 
+### In which order do you replace a column that other teams read?
+- [ ] Rename the column at night, and tell all the teams about the new name in the morning
+- [ ] Remove the old column, add the new column, and then fill it again from the source files
+- [x] Add the new column, fill it, let every team move, and remove the old column at the end
+- [ ] Make a copy of the table for each of the teams, so that everyone has a private version
+
+> In this order there is no moment at which something that worked yesterday stops working. Only the last step cannot be undone.
+
+### All teams say that they have moved. Why look at the query log before you remove the old column?
+- [ ] The log makes the removal faster, because the database then knows which rows to skip
+- [x] A forgotten report still reads the column, and the log shows it while people do not know
+- [ ] The database refuses to remove a column until somebody has read the whole query log
+- [ ] The log holds a copy of the old column, so that you can restore it when it is needed
+
+> People answer from memory. The log shows what really ran. A report that runs only once a week or once a month is the typical one that everybody forgets.
+
 ## @resources
 - [The Twelve-Factor App: Config](https://12factor.net/config)
 - [GitHub Docs: Managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+- [Martin Fowler: Parallel Change (expand and contract)](https://martinfowler.com/bliki/ParallelChange.html)
 - [PostgreSQL documentation: Privileges](https://www.postgresql.org/docs/16/ddl-priv.html)
 - [PostgreSQL documentation: Row Security Policies](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)
 - [DuckDB documentation: Transactions](https://duckdb.org/docs/stable/sql/statements/transactions)

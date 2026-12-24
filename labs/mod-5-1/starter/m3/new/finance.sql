@@ -1,0 +1,2 @@
+-- finance: the same answer as labs/mod-5-1/m3_teams/finance.sql, but it reads total_idr
+-- TODO

@@ -1,0 +1,1 @@
+-- TODO step 5: remove the old column

@@ -17,7 +17,7 @@ from pathlib import Path
 
 LAB = Path(__file__).resolve().parent
 sys.path.insert(0, str(LAB))
-MISSIONS = {1: "check_m1", 2: "check_m2"}
+MISSIONS = {1: "check_m1", 2: "check_m2", 3: "check_m3"}
 
 passed = failed = 0
 
@@ -68,6 +68,7 @@ def main():
             code = tmp / "code"
             code.mkdir()
             for f in module.FILES:
+                (code / f).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(ws / f"m{n}" / f, code / f)
             module.run(check, code, tmp, LAB / "data")
         finally:

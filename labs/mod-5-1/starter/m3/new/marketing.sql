@@ -1,0 +1,2 @@
+-- marketing: the same answer as labs/mod-5-1/m3_teams/marketing.sql, but it reads total_idr
+-- TODO
