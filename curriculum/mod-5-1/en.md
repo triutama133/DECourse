@@ -1,7 +1,7 @@
 ---
 title: Big Company Missions: KopiKu Grows to 500 Stores
 duration: one or two evenings per mission
-summary: Optional missions for after the capstones. KopiKu now has 500 stores and several data teams, and new kinds of problems appear: a test that must never touch real reports, customer data that too many people can see, a table that five teams use and you must change, a cloud bill that is far too high, an incident at night, and one more mission to come. You get the rules and a checker; you write the solution on your own computer, for free.
+summary: Six optional missions for after the capstones. KopiKu now has 500 stores and several data teams, and new kinds of problems appear: a test that must never touch real reports, customer data that too many people can see, a table that five teams use and you must change, a cloud bill that is far too high, an incident at night, and a move to a new warehouse. You get the rules and a checker; you write the solution on your own computer, for free.
 why: Small projects teach you to make a pipeline work. In a large company most pipelines already work. The hard part is changing them without breaking the work of other people. Interviewers ask about exactly this, and few beginner courses let you practise it.
 ---
 
@@ -12,6 +12,7 @@ why: Small projects teach you to make a pipeline work. In a large company most p
 - Replace a column that five teams use, step by step, so that nobody's work breaks
 - Find the queries that cost the most, cut the bill by 95% or more, and prove that all answers stayed the same
 - Handle a data incident from the first phone call to the report: find the cause, repair the pipeline, load the bad days again
+- Move reports to a new warehouse and prove with an automatic comparison that every number is the same
 - Explain to an interviewer how a change travels from your laptop to production, and what stops a bad one
 
 ## @prereq
@@ -648,6 +649,130 @@ There is a person **on call** each week, and an alarm goes to that phone, not to
 
 **What you can now say in an interview:** "Our pipeline reported success while one region was missing on four days. I found it by comparing store counts, traced it to an export that had moved by an hour, made the pipeline refuse incomplete days, made it safe to run again, loaded the days again, and added an alarm on the number of stores. The report had the timeline, the amount and four actions."
 
+## @lesson Mission 6: move to a new warehouse {optional}
+> **In short:** you copy the data, you translate the reports, and then you let the old and the new warehouse run **side by side** and compare **every number**. You switch only when they have agreed for several nights.
+
+### The story
+KopiKu's old warehouse is too small for 500 stores. The company buys a new one. The plan of the management has one line: "Move everything by the end of the month."
+
+Copying the tables takes an afternoon. Then the trouble starts. The same report, with the same SQL, on the same data, gives **another number** in the new warehouse. There is no error message. If nobody compares, the wrong number goes to the board, and after that nobody trusts the new system any more.
+
+In this mission the old warehouse is **SQLite** and the new one is **DuckDB**. In a company it may be Oracle and Snowflake. The work is the same.
+
+### Set up
+```bash
+python3 labs/mod-5-1/make_warehouse.py ~/bigco
+python3 labs/mod-5-1/check.py ~/bigco --mission 6
+```
+
+You should see `Summary: 1 passed, 1 failed`. In `~/bigco/m6` you find `old.sqlite` with 6,000 sales, the five old reports in `reports_old/`, and your files. The new reports in `reports/` are still copies of the old ones.
+
+> 🛠 **Try it (5 min, in your own terminal).** Is a division always a division? Ask both engines the same question:
+> `python3 -c "import sqlite3, duckdb; q = 'SELECT 7 / 2'; print(sqlite3.connect(':memory:').execute(q).fetchone(), duckdb.execute(q).fetchone())"`
+> **You should see:** `(3,) (3.5,)`. SQLite divides whole numbers and throws the rest away. DuckDB gives a fraction. Both are right by their own rules, and your report is different.
+
+### The same SQL, another answer
+Every database has its own **dialect** (Module 1.3). An error message is the good case: you see it at once. These are the dangerous ones, because they are silent:
+
+| | SQLite (old) | DuckDB (new) |
+|---|---|---|
+| `7 / 2` | 3 | 3.5 (use `//` for 3) |
+| `'QRIS' LIKE 'qris%'` | true | false (use `ILIKE`) |
+| `ORDER BY city` with `NULL` | `NULL` first | `NULL` last (use `NULLS FIRST`) |
+| add 7 hours to a time | `date(sold_at, '+7 hours')` | `CAST(sold_at + INTERVAL 7 HOUR AS DATE)` |
+
+The third one looks harmless: only the order is different. But with `LIMIT 5` other rows are in the list.
+
+:::ask The old report counts sales without a member card as one extra customer. That is a mistake in the old report. What do you do in the new one?
+@options
+repair it now, because the new warehouse should start clean
+* build it exactly like the old one, and repair it after the switch
+leave the report out, because its number is wrong anyway
+@why
+If you repair things during the move, old and new are different, and you can no longer see if a difference is a repair or a new mistake. First the same, then better. Write the mistake on a list, tell the owner of the report, and change it after the switch, as a change of its own.
+:::
+
+### Compare everything
+"I looked at some numbers and they are fine" is not enough. You write a program, `compare.py`, that compares both tables **row by row** and all five reports. Counting the rows is not enough either: if one sale is 1 rupiah too high and another one 1 rupiah too low, the number of rows and the sum are both right.
+
+But the program must not cry about nothing. SQLite gives the text `2026-03-01`, DuckDB gives a date. SQLite says 25000, DuckDB may say 25000.0. Bring both values into **one form** first, and then compare.
+
+:::drill python Is it the same value?
+Write `same_value(a, b)`. Numbers are the same if they are equal as numbers (`25000` and `25000.0`). Everything else is compared as text, so a date and the text of that date are the same. But `None` is the same only as `None`: not as an empty text and not as 0.
+@starter
+# write your function below this line
+
+@check
+defines("same_value") ## Define same_value(a, b).
+same_value(25000, 25000.0) == True ## The same number in two forms.
+same_value(25000, 25001) == False ## One rupiah is a difference.
+same_value("2026-03-01", __import__("datetime").date(2026, 3, 1)) == True ## A text and a date for the same day.
+same_value(None, "") == False ## Unknown is not the same as empty.
+same_value(None, None) == True ## Both unknown: no difference between the two systems.
+same_value(None, 0) == False ## Unknown is not zero.
+@hint
+First the `None` case: `if a is None or b is None: return a is b`. Then: `if isinstance(a, (int, float)) and isinstance(b, (int, float))`, compare them directly. Otherwise compare `str(a)` and `str(b)`.
+@solution
+def same_value(a, b):
+    if a is None or b is None:
+        return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b
+    return str(a) == str(b)
+:::
+
+### Side by side, and then the switch
+For some time both warehouses run every night. The people still read the old one. Every morning you compare. A difference is not a disaster now, it is a gift: you found it before anybody used the number.
+
+When do you switch? Decide the rule **before** you start, when nobody is in a hurry. In this mission: the last 5 nights, all 5 reports, no difference. You write it as a query, `switch.sql`, that answers `go` or `wait`.
+
+:::drill python May we switch?
+Write `decision(nights)`. `nights` is a list with one number for each of the last nights, the oldest first: the number of differences that were found, or `None` if nobody compared in that night. Return `"go"` if there are at least 5 nights and the last 5 are all `0`. Otherwise return `"wait"`.
+@starter
+# write your function below this line
+
+@check
+defines("decision") ## Define decision(nights).
+decision([0, 0, 0, 0, 0]) == "go" ## Five good nights.
+decision([12, 3, 0, 0, 0, 0, 0]) == "go" ## The old problems are solved, and the last five are good.
+decision([0, 0, 0, 0]) == "wait" ## Only four nights so far.
+decision([0, 0, 0, 1, 0]) == "wait" ## One difference.
+decision([0, 0, None, 0, 0]) == "wait" ## A night without a comparison proves nothing.
+@hint
+`nights[-5:]` gives the last five. Compare that with `[0, 0, 0, 0, 0]`: a list that is too short, a 1 or a `None` then makes it unequal.
+@solution
+def decision(nights):
+    return "go" if nights[-5:] == [0] * 5 else "wait"
+:::
+
+:::talk Four good nights and an impatient manager
+@teacher It is the last day of the month. Four nights without a difference. Your rule says five. Your manager asks: "Four or five, what is the difference? The licence of the old system ends today."
+@ask What do you answer?
+@choice You are right, four is almost five, we switch | Maybe nothing happens. But the rule was made for exactly this moment. If you change it as soon as somebody is in a hurry, it is not a rule. Try again.
+@choice * Not yet. One more night, and I will look for a way to keep the old system for one more day | Yes. You keep the rule, you say when the answer comes, and you help with the real problem, the licence.
+@choice That is not my problem, talk to the person who made the plan | It is your number that will be wrong. And your manager needs a way out, not a closed door. Try again.
+@teacher Good engineers are friendly about people and strict about proofs. And next time they put the end of the licence two weeks after the planned switch.
+:::
+
+### The four rules
+1. `migrate.py`: copies both tables. An empty text stays an empty text, and `NULL` stays `NULL`. It runs every night and then shows the current state, also when an old sale was corrected or deleted. The old file is never changed.
+2. `reports/*.sql`: the five reports, with exactly the old answers.
+3. `compare.py`: `OK` or `DIFF` for each table and each report. It always shows all differences.
+4. `switch.sql`: `go` or `wait`.
+
+> 💡 **Practice pause:** write `migrate.py` and `compare.py` first, and leave the reports as they are. Then run:
+> `cd ~/bigco/m6 && python migrate.py --old old.sqlite --new new.duckdb`
+> `python compare.py --old old.sqlite --new new.duckdb --old-reports reports_old --new-reports reports`
+> A good `compare.py` now tells you which four reports are different. Repair them one by one. Then add a night with `make_warehouse.py ~/bigco --night` (from the course folder), and migrate and compare again.
+
+### How large companies do this
+A real move has hundreds of tables, so they move in groups: first one team with a few reports, then the next one. Tools compare the tables (`data-diff` and dbt audit helpers work like your `compare.py`), and tools such as SQLGlot translate the SQL. The old system stays readable for some weeks after the switch, so there is a way back. On the last day somebody has to be brave enough to turn it off, because two systems cost money every month.
+
+**What you can now say in an interview:** "I moved a small warehouse from SQLite to DuckDB. I kept the reports identical, found four silent dialect differences with an automatic comparison of every row and every report, and switched by a rule that we had fixed before: five nights in a row without a difference."
+
+### You have finished all six missions
+Look at what you can do now: separate dev and production, give people exactly the access they need, change a shared table, cut a bill, handle an incident, and move a warehouse. Put your folder `~/bigco` on GitHub (without the generated data) and write one paragraph for each mission: the problem, what you did, and the number that proves it. That is a better answer to "do you have experience with large systems?" than a certificate.
+
 ## @lab Lab: the missions
 Each mission has its own folder in your workspace `~/bigco` and its own part of the checker. Do them in any speed you like.
 
@@ -668,7 +793,9 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 14. **Mission 5, find out.** Run `make_incident.py`, look at `daily_revenue`, the logs and the changes, and fill in `answer.json`.
 15. **Mission 5, repair.** Repair `pipeline.py`, write `backfill.py`, and repair your own system with it.
 16. **Mission 5, learn.** Write `monitor.sql` and `REPORT.md`.
-17. **Proof.** When `--mission all` passes, run `python3 scripts/prove.py mod-5-1 ~/bigco`.
+17. **Mission 6, copy and compare.** Run `make_warehouse.py`, write `migrate.py` and `compare.py`, and see which reports are different.
+18. **Mission 6, translate and decide.** Repair the reports one by one until `compare.py` says only OK, and write `switch.sql`.
+19. **Proof.** When `--mission all` passes, run `python3 scripts/prove.py mod-5-1 ~/bigco`.
 
 ### @files
 - labs/mod-5-1/starter/m1/pipeline.py :: Mission 1: your working file, with the six rules at the top :: starter
@@ -694,11 +821,17 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 - labs/mod-5-1/starter/m5/monitor.sql :: Mission 5: the alarm :: starter
 - labs/mod-5-1/starter/m5/answer.json :: Mission 5: what you found out :: starter
 - labs/mod-5-1/starter/m5/REPORT.md :: Mission 5: the post-mortem :: starter
+- labs/mod-5-1/make_warehouse.py :: Mission 6: puts the old warehouse into your workspace :: config
+- labs/mod-5-1/starter/m6/migrate.py :: Mission 6: copies the tables, with all rules at the top :: starter
+- labs/mod-5-1/starter/m6/compare.py :: Mission 6: compares old and new :: starter
+- labs/mod-5-1/starter/m6/switch.sql :: Mission 6: go or wait :: starter
+- labs/mod-5-1/starter/m6/reports/basket.sql :: Mission 6: one of the five reports to translate :: starter
 - labs/mod-5-1/check.py :: The checker: one part per mission, three hint levels :: test
 - labs/mod-5-1/check_m1.py :: The checks of mission 1 :: test
 - labs/mod-5-1/check_m2.py :: The checks of mission 2 :: test
 - labs/mod-5-1/check_m3.py :: The checks of mission 3 :: test
 - labs/mod-5-1/check_m4.py :: The checks of mission 4 :: test
+- labs/mod-5-1/check_m6.py :: The checks of mission 6 :: test
 - labs/mod-5-1/check_m5.py :: The checks of mission 5 :: test
 - labs/mod-5-1/m4_meter.py :: The meter that counts the bytes a query reads :: config
 - labs/mod-5-1/m3_data.py :: Builds the table and the query log of mission 3 :: config
@@ -714,6 +847,7 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 - You can explain in which order you change a shared table, and which step cannot be undone
 - You can say which query cost the most, and for each saving whether it runs less, reads less or stops something
 - You can tell the story of the incident in two minutes: what people saw, the cause, the repair, and what will stop it next time
+- You can name four things that work differently in two SQL dialects without any error message
 
 ### @verify
 ```bash
@@ -871,12 +1005,30 @@ People will always make mistakes, so give the mistakes a harmless place to happe
 
 > If you load the days again with the broken pipeline, you may double the rows, and tonight the same thing happens again.
 
+### Old and new warehouse have the same number of sales and the same total revenue. Is the copy right?
+- [ ] Yes, because two wrong copies can never have the same number of rows and the same sum
+- [x] Not proven, because two mistakes can cancel each other, so compare the rows one by one
+- [ ] Yes, if the new warehouse is faster and shows no error message in any of the reports
+- [ ] No, because two different database systems can never contain exactly the same values
+
+> One sale that is 1,000 too high and one that is 1,000 too low leave both numbers unchanged, and two stores have a wrong revenue.
+
+### During the move you find a mistake in an old report. What is the best plan?
+- [ ] Repair it in the new warehouse only, because the old one will be switched off soon
+- [ ] Repair it in both on the same day, and stop the comparison until the move is done
+- [x] Move it with the mistake, write it on a list, and repair it as its own change later
+- [ ] Leave this report out of the move, because nobody should see a number that is wrong
+
+> First the same, then better. As long as both sides should be equal, every difference is a mistake of the move, and easy to see.
+
 ## @resources
 - [The Twelve-Factor App: Config](https://12factor.net/config)
 - [GitHub Docs: Managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 - [Martin Fowler: Parallel Change (expand and contract)](https://martinfowler.com/bliki/ParallelChange.html)
 - [DuckDB documentation: Parquet performance](https://duckdb.org/docs/stable/guides/performance/file_formats)
 - [Google SRE Book: Postmortem Culture](https://sre.google/sre-book/postmortem-culture/)
+- [DuckDB documentation: Its SQL dialect](https://duckdb.org/docs/stable/sql/dialect/overview)
+- [SQLGlot: translate SQL between dialects](https://github.com/tobymao/sqlglot)
 - [PostgreSQL documentation: Privileges](https://www.postgresql.org/docs/16/ddl-priv.html)
 - [PostgreSQL documentation: Row Security Policies](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)
 - [DuckDB documentation: Transactions](https://duckdb.org/docs/stable/sql/statements/transactions)

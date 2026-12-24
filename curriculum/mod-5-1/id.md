@@ -1,7 +1,7 @@
 ---
 title: Misi Perusahaan Besar: KopiKu Tumbuh Menjadi 500 Toko
 duration: satu atau dua malam per misi
-summary: Misi opsional untuk dikerjakan setelah capstone. KopiKu kini punya 500 toko dan beberapa tim data, dan masalah jenis baru muncul: uji coba yang tidak boleh menyentuh laporan asli, data pelanggan yang bisa dilihat terlalu banyak orang, tabel yang dipakai lima tim dan harus Anda ubah, tagihan cloud yang jauh terlalu tinggi, insiden di malam hari, dan satu misi lagi yang akan menyusul. Anda mendapat aturan dan pemeriksa; solusinya Anda tulis di komputer sendiri, gratis.
+summary: Enam misi opsional untuk dikerjakan setelah capstone. KopiKu kini punya 500 toko dan beberapa tim data, dan masalah jenis baru muncul: uji coba yang tidak boleh menyentuh laporan asli, data pelanggan yang bisa dilihat terlalu banyak orang, tabel yang dipakai lima tim dan harus Anda ubah, tagihan cloud yang jauh terlalu tinggi, insiden di malam hari, dan kepindahan ke warehouse baru. Anda mendapat aturan dan pemeriksa; solusinya Anda tulis di komputer sendiri, gratis.
 why: Proyek kecil mengajari Anda membuat pipeline berjalan. Di perusahaan besar, sebagian besar pipeline sudah berjalan. Yang sulit adalah mengubahnya tanpa merusak pekerjaan orang lain. Pewawancara menanyakan hal ini, dan tidak banyak kursus pemula yang memberi kesempatan melatihnya.
 ---
 
@@ -12,6 +12,7 @@ why: Proyek kecil mengajari Anda membuat pipeline berjalan. Di perusahaan besar,
 - Mengganti kolom yang dipakai lima tim, selangkah demi selangkah, tanpa merusak pekerjaan siapa pun
 - Menemukan query yang paling mahal, memangkas tagihan 95% atau lebih, dan membuktikan bahwa semua jawaban tetap sama
 - Menangani insiden data dari telepon pertama sampai laporan: menemukan penyebabnya, memperbaiki pipeline, memuat ulang hari yang rusak
+- Memindahkan laporan ke warehouse baru dan membuktikan lewat perbandingan otomatis bahwa setiap angka sama
 - Menjelaskan kepada pewawancara bagaimana perubahan berjalan dari laptop Anda ke produksi, dan apa yang menghentikan perubahan yang buruk
 
 ## @prereq
@@ -648,6 +649,130 @@ Setiap minggu ada satu orang yang **on call** (piket), dan alarm masuk ke telepo
 
 **Yang kini bisa Anda katakan saat wawancara:** "Pipeline kami melaporkan sukses padahal satu region hilang selama empat hari. Saya menemukannya dengan membandingkan jumlah toko, melacaknya ke ekspor yang bergeser satu jam, membuat pipeline menolak hari yang tidak lengkap, membuatnya aman dijalankan ulang, memuat ulang hari-hari itu, dan menambahkan alarm pada jumlah toko. Laporannya memuat kronologi, jumlah uangnya, dan empat tindak lanjut."
 
+## @lesson Misi 6: pindah ke warehouse baru {optional}
+> **Intinya:** Anda menyalin datanya, menerjemahkan laporannya, lalu membiarkan warehouse lama dan baru berjalan **berdampingan** dan membandingkan **setiap angka**. Anda beralih hanya setelah keduanya sama selama beberapa malam.
+
+### Ceritanya
+Warehouse lama KopiKu terlalu kecil untuk 500 toko. Perusahaan membeli yang baru. Rencana dari manajemen hanya satu baris: "Pindahkan semuanya sebelum akhir bulan."
+
+Menyalin tabel selesai dalam satu sore. Setelah itu masalahnya dimulai. Laporan yang sama, dengan SQL yang sama, pada data yang sama, menghasilkan **angka lain** di warehouse baru. Tidak ada pesan error. Kalau tidak ada yang membandingkan, angka yang salah sampai ke direksi, dan sesudah itu tidak ada lagi yang percaya pada sistem baru.
+
+Di misi ini warehouse lamanya adalah **SQLite** dan yang baru **DuckDB**. Di perusahaan bisa jadi Oracle dan Snowflake. Pekerjaannya sama.
+
+### Persiapan
+```bash
+python3 labs/mod-5-1/make_warehouse.py ~/bigco
+python3 labs/mod-5-1/check.py ~/bigco --mission 6
+```
+
+Anda akan melihat `Summary: 1 passed, 1 failed`. Di `~/bigco/m6` ada `old.sqlite` dengan 6.000 penjualan, lima laporan lama di `reports_old/`, dan file-file Anda. Laporan baru di `reports/` masih berupa salinan dari yang lama.
+
+> 🛠 **Coba sendiri (5 menit, di terminal Anda).** Apakah pembagian selalu sama? Ajukan pertanyaan yang sama kepada kedua engine:
+> `python3 -c "import sqlite3, duckdb; q = 'SELECT 7 / 2'; print(sqlite3.connect(':memory:').execute(q).fetchone(), duckdb.execute(q).fetchone())"`
+> **Seharusnya Anda melihat:** `(3,) (3.5,)`. SQLite membagi bilangan bulat dan membuang sisanya. DuckDB memberikan pecahan. Keduanya benar menurut aturannya sendiri, dan laporan Anda jadi berbeda.
+
+### SQL yang sama, jawaban yang lain
+Setiap database punya **dialek** sendiri (Modul 1.3). Pesan error adalah kasus yang baik: Anda langsung melihatnya. Yang berbahaya adalah yang berikut ini, karena semuanya diam:
+
+| | SQLite (lama) | DuckDB (baru) |
+|---|---|---|
+| `7 / 2` | 3 | 3.5 (pakai `//` untuk 3) |
+| `'QRIS' LIKE 'qris%'` | benar | salah (pakai `ILIKE`) |
+| `ORDER BY city` dengan `NULL` | `NULL` di awal | `NULL` di akhir (pakai `NULLS FIRST`) |
+| menambah 7 jam pada waktu | `date(sold_at, '+7 hours')` | `CAST(sold_at + INTERVAL 7 HOUR AS DATE)` |
+
+Yang ketiga tampak tidak berbahaya: hanya urutannya yang berbeda. Tetapi dengan `LIMIT 5`, baris yang masuk daftar menjadi lain.
+
+:::ask Laporan lama menghitung penjualan tanpa kartu anggota sebagai satu pelanggan tambahan. Itu kesalahan di laporan lama. Apa yang Anda lakukan di laporan baru?
+@options
+perbaiki sekarang, karena warehouse baru sebaiknya mulai dengan bersih
+* buat persis seperti yang lama, dan perbaiki setelah peralihan
+tinggalkan laporan itu, karena angkanya memang salah
+@why
+Kalau Anda memperbaiki sesuatu selama kepindahan, yang lama dan yang baru menjadi berbeda, dan Anda tidak bisa lagi melihat apakah sebuah perbedaan itu perbaikan atau kesalahan baru. Samakan dulu, baru perbaiki. Catat kesalahannya di sebuah daftar, beri tahu pemilik laporannya, dan ubah setelah peralihan, sebagai perubahan tersendiri.
+:::
+
+### Bandingkan semuanya
+"Saya sudah melihat beberapa angka dan kelihatannya benar" tidak cukup. Anda menulis program `compare.py` yang membandingkan kedua tabel **baris demi baris** dan kelima laporan. Menghitung jumlah baris juga tidak cukup: kalau satu penjualan kelebihan 1 rupiah dan penjualan lain kekurangan 1 rupiah, jumlah baris dan totalnya tetap benar.
+
+Tetapi programnya juga tidak boleh ribut tanpa alasan. SQLite memberikan teks `2026-03-01`, DuckDB memberikan tanggal. SQLite berkata 25000, DuckDB mungkin berkata 25000.0. Ubah dulu kedua nilai ke **satu bentuk**, baru bandingkan.
+
+:::drill python Apakah nilainya sama?
+Tulis `same_value(a, b)`. Angka dianggap sama kalau nilainya sama sebagai angka (`25000` dan `25000.0`). Selain itu dibandingkan sebagai teks, jadi sebuah tanggal sama dengan teks tanggal itu. Tetapi `None` hanya sama dengan `None`: tidak sama dengan teks kosong dan tidak sama dengan 0.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("same_value") ## Definisikan same_value(a, b).
+same_value(25000, 25000.0) == True ## Angka yang sama dalam dua bentuk.
+same_value(25000, 25001) == False ## Satu rupiah pun adalah perbedaan.
+same_value("2026-03-01", __import__("datetime").date(2026, 3, 1)) == True ## Teks dan tanggal untuk hari yang sama.
+same_value(None, "") == False ## Tidak diketahui tidak sama dengan kosong.
+same_value(None, None) == True ## Keduanya tidak diketahui: tidak ada perbedaan di antara kedua sistem.
+same_value(None, 0) == False ## Tidak diketahui bukan nol.
+@hint
+Mulai dari kasus `None`: `if a is None or b is None: return a is b`. Lalu: `if isinstance(a, (int, float)) and isinstance(b, (int, float))`, bandingkan langsung. Selain itu bandingkan `str(a)` dan `str(b)`.
+@solution
+def same_value(a, b):
+    if a is None or b is None:
+        return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b
+    return str(a) == str(b)
+:::
+
+### Berdampingan, lalu beralih
+Selama beberapa waktu kedua warehouse berjalan setiap malam. Orang-orang masih membaca yang lama. Setiap pagi Anda membandingkannya. Perbedaan sekarang bukan bencana, melainkan hadiah: Anda menemukannya sebelum ada yang memakai angkanya.
+
+Kapan Anda beralih? Tentukan aturannya **sebelum** mulai, ketika tidak ada yang terburu-buru. Di misi ini: 5 malam terakhir, kelima laporan, tanpa perbedaan. Anda menulisnya sebagai query, `switch.sql`, yang menjawab `go` atau `wait`.
+
+:::drill python Bolehkah kita beralih?
+Tulis `decision(nights)`. `nights` adalah list dengan satu angka untuk setiap malam terakhir, yang paling lama di depan: jumlah perbedaan yang ditemukan, atau `None` kalau pada malam itu tidak ada yang membandingkan. Kembalikan `"go"` kalau ada minimal 5 malam dan 5 malam terakhir semuanya `0`. Selain itu kembalikan `"wait"`.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("decision") ## Definisikan decision(nights).
+decision([0, 0, 0, 0, 0]) == "go" ## Lima malam yang baik.
+decision([12, 3, 0, 0, 0, 0, 0]) == "go" ## Masalah lama sudah selesai, dan lima malam terakhir baik.
+decision([0, 0, 0, 0]) == "wait" ## Baru empat malam.
+decision([0, 0, 0, 1, 0]) == "wait" ## Ada satu perbedaan.
+decision([0, 0, None, 0, 0]) == "wait" ## Malam tanpa perbandingan tidak membuktikan apa pun.
+@hint
+`nights[-5:]` memberikan lima yang terakhir. Bandingkan dengan `[0, 0, 0, 0, 0]`: list yang terlalu pendek, angka 1, atau `None` membuatnya tidak sama.
+@solution
+def decision(nights):
+    return "go" if nights[-5:] == [0] * 5 else "wait"
+:::
+
+:::talk Empat malam yang baik dan manajer yang tidak sabar
+@teacher Hari ini hari terakhir bulan ini. Sudah empat malam tanpa perbedaan. Aturan Anda berkata lima. Manajer Anda bertanya: "Empat atau lima, apa bedanya? Lisensi sistem lama habis hari ini."
+@ask Apa jawaban Anda?
+@choice Benar juga, empat hampir lima, kita beralih | Mungkin tidak terjadi apa-apa. Tetapi aturan itu dibuat justru untuk saat seperti ini. Kalau diubah begitu ada yang terburu-buru, itu bukan aturan. Coba lagi.
+@choice * Belum. Satu malam lagi, dan saya akan mencari cara supaya sistem lama bisa dipakai satu hari lagi | Ya. Anda memegang aturannya, menyebutkan kapan jawabannya datang, dan membantu masalah yang sebenarnya, yaitu lisensinya.
+@choice Itu bukan masalah saya, bicaralah dengan orang yang membuat rencananya | Angka Andalah yang nanti salah. Dan manajer Anda membutuhkan jalan keluar, bukan pintu tertutup. Coba lagi.
+@teacher Engineer yang baik ramah kepada orang dan tegas soal bukti. Dan lain kali mereka menetapkan akhir lisensi dua minggu setelah rencana peralihan.
+:::
+
+### Empat aturan
+1. `migrate.py`: menyalin kedua tabel. Teks kosong tetap teks kosong, dan `NULL` tetap `NULL`. Ia berjalan setiap malam lalu menunjukkan keadaan terkini, juga ketika penjualan lama dikoreksi atau dihapus. File lama tidak pernah diubah.
+2. `reports/*.sql`: kelima laporan, dengan jawaban yang persis seperti dulu.
+3. `compare.py`: `OK` atau `DIFF` untuk setiap tabel dan setiap laporan. Semua perbedaan selalu ditampilkan.
+4. `switch.sql`: `go` atau `wait`.
+
+> 💡 **Jeda latihan:** tulis `migrate.py` dan `compare.py` dulu, dan biarkan laporannya apa adanya. Lalu jalankan:
+> `cd ~/bigco/m6 && python migrate.py --old old.sqlite --new new.duckdb`
+> `python compare.py --old old.sqlite --new new.duckdb --old-reports reports_old --new-reports reports`
+> `compare.py` yang baik sekarang memberi tahu empat laporan mana yang berbeda. Perbaiki satu per satu. Lalu tambahkan satu malam dengan `make_warehouse.py ~/bigco --night` (dari folder kursus), kemudian migrasikan dan bandingkan lagi.
+
+### Cara perusahaan besar melakukannya
+Kepindahan sungguhan melibatkan ratusan tabel, jadi dilakukan per kelompok: mulai dari satu tim dengan beberapa laporan, lalu tim berikutnya. Ada alat yang membandingkan tabel (`data-diff` dan dbt audit helper bekerja seperti `compare.py` Anda), dan alat seperti SQLGlot yang menerjemahkan SQL. Sistem lama masih bisa dibaca selama beberapa minggu setelah peralihan, sehingga ada jalan kembali. Pada hari terakhir harus ada yang cukup berani untuk mematikannya, karena dua sistem berarti biaya ganda setiap bulan.
+
+**Yang kini bisa Anda katakan saat wawancara:** "Saya memindahkan warehouse kecil dari SQLite ke DuckDB. Saya menjaga laporannya tetap identik, menemukan empat perbedaan dialek yang diam-diam lewat perbandingan otomatis setiap baris dan setiap laporan, dan beralih menurut aturan yang sudah kami tetapkan sebelumnya: lima malam berturut-turut tanpa perbedaan."
+
+### Keenam misi sudah selesai
+Lihat apa yang sekarang bisa Anda lakukan: memisahkan dev dan produksi, memberi orang akses yang persis dibutuhkan, mengubah tabel bersama, memangkas tagihan, menangani insiden, dan memindahkan warehouse. Letakkan folder `~/bigco` Anda di GitHub (tanpa data yang dihasilkan skrip) dan tulis satu paragraf untuk setiap misi: masalahnya, apa yang Anda lakukan, dan angka yang membuktikannya. Itu jawaban yang lebih baik untuk "apakah Anda punya pengalaman dengan sistem besar?" daripada sebuah sertifikat.
+
 ## @lab Lab: misi-misinya
 Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pemeriksa. Kerjakan dengan kecepatan yang Anda suka.
 
@@ -668,7 +793,9 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 14. **Misi 5, cari tahu.** Jalankan `make_incident.py`, lihat `daily_revenue`, log, dan daftar perubahannya, lalu isi `answer.json`.
 15. **Misi 5, perbaiki.** Perbaiki `pipeline.py`, tulis `backfill.py`, dan perbaiki sistem Anda sendiri dengannya.
 16. **Misi 5, belajar.** Tulis `monitor.sql` dan `REPORT.md`.
-17. **Bukti.** Setelah `--mission all` lulus, jalankan `python3 scripts/prove.py mod-5-1 ~/bigco`.
+17. **Misi 6, salin dan bandingkan.** Jalankan `make_warehouse.py`, tulis `migrate.py` dan `compare.py`, lalu lihat laporan mana yang berbeda.
+18. **Misi 6, terjemahkan dan putuskan.** Perbaiki laporan satu per satu sampai `compare.py` hanya berkata OK, dan tulis `switch.sql`.
+19. **Bukti.** Setelah `--mission all` lulus, jalankan `python3 scripts/prove.py mod-5-1 ~/bigco`.
 
 ### @files
 - labs/mod-5-1/starter/m1/pipeline.py :: Misi 1: file kerja Anda, dengan enam aturan di bagian atas :: starter
@@ -694,11 +821,17 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 - labs/mod-5-1/starter/m5/monitor.sql :: Misi 5: alarmnya :: starter
 - labs/mod-5-1/starter/m5/answer.json :: Misi 5: apa yang Anda temukan :: starter
 - labs/mod-5-1/starter/m5/REPORT.md :: Misi 5: post-mortem :: starter
+- labs/mod-5-1/make_warehouse.py :: Misi 6: menaruh warehouse lama di workspace Anda :: config
+- labs/mod-5-1/starter/m6/migrate.py :: Misi 6: menyalin tabel, dengan semua aturan di bagian atas :: starter
+- labs/mod-5-1/starter/m6/compare.py :: Misi 6: membandingkan yang lama dan yang baru :: starter
+- labs/mod-5-1/starter/m6/switch.sql :: Misi 6: go atau wait :: starter
+- labs/mod-5-1/starter/m6/reports/basket.sql :: Misi 6: salah satu dari lima laporan yang diterjemahkan :: starter
 - labs/mod-5-1/check.py :: Pemeriksa: satu bagian per misi, tiga tingkat petunjuk :: test
 - labs/mod-5-1/check_m1.py :: Pemeriksaan untuk misi 1 :: test
 - labs/mod-5-1/check_m2.py :: Pemeriksaan untuk misi 2 :: test
 - labs/mod-5-1/check_m3.py :: Pemeriksaan untuk misi 3 :: test
 - labs/mod-5-1/check_m4.py :: Pemeriksaan untuk misi 4 :: test
+- labs/mod-5-1/check_m6.py :: Pemeriksaan untuk misi 6 :: test
 - labs/mod-5-1/check_m5.py :: Pemeriksaan untuk misi 5 :: test
 - labs/mod-5-1/m4_meter.py :: Meteran yang menghitung byte yang dibaca query :: config
 - labs/mod-5-1/m3_data.py :: Membuat tabel dan query log untuk misi 3 :: config
@@ -714,6 +847,7 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 - Anda bisa menjelaskan dalam urutan apa tabel bersama diubah, dan langkah mana yang tidak bisa dibatalkan
 - Anda bisa menyebutkan query mana yang paling mahal, dan untuk setiap penghematan: apakah ia mengurangi proses, mengurangi bacaan, atau menghentikan sesuatu
 - Anda bisa menceritakan insidennya dalam dua menit: apa yang dilihat orang, penyebabnya, perbaikannya, dan apa yang mencegahnya lain kali
+- Anda bisa menyebutkan empat hal yang bekerja berbeda di dua dialek SQL tanpa pesan error
 
 ### @verify
 ```bash
@@ -871,12 +1005,30 @@ Orang akan selalu berbuat salah, jadi beri kesalahan itu tempat yang tidak berba
 
 > Kalau Anda memuat ulang dengan pipeline yang masih rusak, barisnya bisa menjadi ganda, dan malam ini hal yang sama terjadi lagi.
 
+### Warehouse lama dan baru punya jumlah penjualan dan total pendapatan yang sama. Apakah salinannya benar?
+- [ ] Ya, karena dua salinan yang salah tidak mungkin punya jumlah baris dan total yang sama
+- [x] Belum terbukti, karena dua kesalahan bisa saling menutupi, jadi bandingkan per baris
+- [ ] Ya, kalau warehouse baru lebih cepat dan tidak ada pesan error di laporan mana pun
+- [ ] Tidak, karena dua sistem database berbeda tidak bisa berisi nilai yang persis sama
+
+> Satu penjualan yang kelebihan 1.000 dan satu yang kekurangan 1.000 tidak mengubah kedua angka itu, padahal pendapatan dua toko menjadi salah.
+
+### Selama kepindahan Anda menemukan kesalahan di laporan lama. Apa rencana terbaik?
+- [ ] Perbaiki di warehouse baru saja, karena yang lama sebentar lagi akan dimatikan
+- [ ] Perbaiki di keduanya pada hari yang sama, dan hentikan perbandingan sampai selesai
+- [x] Pindahkan beserta kesalahannya, catat, lalu perbaiki nanti sebagai perubahan sendiri
+- [ ] Jangan ikutkan laporan ini, karena tidak boleh ada yang melihat angka yang salah
+
+> Samakan dulu, baru perbaiki. Selama kedua sisi seharusnya sama, setiap perbedaan adalah kesalahan kepindahan, dan mudah terlihat.
+
 ## @resources
 - [The Twelve-Factor App: Config](https://12factor.net/config)
 - [GitHub Docs: Mengelola environment untuk deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 - [Martin Fowler: Parallel Change (expand and contract)](https://martinfowler.com/bliki/ParallelChange.html)
 - [Dokumentasi DuckDB: Performa Parquet](https://duckdb.org/docs/stable/guides/performance/file_formats)
 - [Google SRE Book: Budaya post-mortem](https://sre.google/sre-book/postmortem-culture/)
+- [Dokumentasi DuckDB: Dialek SQL-nya](https://duckdb.org/docs/stable/sql/dialect/overview)
+- [SQLGlot: menerjemahkan SQL antardialek](https://github.com/tobymao/sqlglot)
 - [Dokumentasi PostgreSQL: Hak akses](https://www.postgresql.org/docs/16/ddl-priv.html)
 - [Dokumentasi PostgreSQL: Row Security Policies](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)
 - [Dokumentasi DuckDB: Transaksi](https://duckdb.org/docs/stable/sql/statements/transactions)

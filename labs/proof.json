@@ -659,7 +659,14 @@
    "labs/mod-5-1/m4_queries/support.sql",
    "labs/mod-5-1/m4_queries/campaign.sql",
    "labs/mod-5-1/check_m5.py",
-   "labs/mod-5-1/m5_data.py"
+   "labs/mod-5-1/m5_data.py",
+   "labs/mod-5-1/check_m6.py",
+   "labs/mod-5-1/m6_data.py",
+   "labs/mod-5-1/m6_reports/basket.sql",
+   "labs/mod-5-1/m6_reports/daily.sql",
+   "labs/mod-5-1/m6_reports/qris.sql",
+   "labs/mod-5-1/m6_reports/cities.sql",
+   "labs/mod-5-1/m6_reports/customers.sql"
   ],
   "work": [
    "{arg0}/m1/pipeline.py",
@@ -685,7 +692,15 @@
    "{arg0}/m5/pipeline.py",
    "{arg0}/m5/backfill.py",
    "{arg0}/m5/monitor.sql",
-   "{arg0}/m5/REPORT.md"
+   "{arg0}/m5/REPORT.md",
+   "{arg0}/m6/migrate.py",
+   "{arg0}/m6/compare.py",
+   "{arg0}/m6/switch.sql",
+   "{arg0}/m6/reports/basket.sql",
+   "{arg0}/m6/reports/daily.sql",
+   "{arg0}/m6/reports/qris.sql",
+   "{arg0}/m6/reports/cities.sql",
+   "{arg0}/m6/reports/customers.sql"
   ],
   "reference": [
    "labs/mod-5-1/reference/m1/pipeline.py",
@@ -711,7 +726,15 @@
    "labs/mod-5-1/reference/m5/pipeline.py",
    "labs/mod-5-1/reference/m5/backfill.py",
    "labs/mod-5-1/reference/m5/monitor.sql",
-   "labs/mod-5-1/reference/m5/REPORT.md"
+   "labs/mod-5-1/reference/m5/REPORT.md",
+   "labs/mod-5-1/reference/m6/migrate.py",
+   "labs/mod-5-1/reference/m6/compare.py",
+   "labs/mod-5-1/reference/m6/switch.sql",
+   "labs/mod-5-1/reference/m6/reports/basket.sql",
+   "labs/mod-5-1/reference/m6/reports/daily.sql",
+   "labs/mod-5-1/reference/m6/reports/qris.sql",
+   "labs/mod-5-1/reference/m6/reports/cities.sql",
+   "labs/mod-5-1/reference/m6/reports/customers.sql"
   ],
   "arg": "workspace",
   "arg_example": "~/bigco",
@@ -739,7 +762,15 @@
    "labs/mod-5-1/starter/m5/pipeline.py",
    "labs/mod-5-1/starter/m5/backfill.py",
    "labs/mod-5-1/starter/m5/monitor.sql",
-   "labs/mod-5-1/starter/m5/REPORT.md"
+   "labs/mod-5-1/starter/m5/REPORT.md",
+   "labs/mod-5-1/starter/m6/migrate.py",
+   "labs/mod-5-1/starter/m6/compare.py",
+   "labs/mod-5-1/starter/m6/switch.sql",
+   "labs/mod-5-1/starter/m6/reports/basket.sql",
+   "labs/mod-5-1/starter/m6/reports/daily.sql",
+   "labs/mod-5-1/starter/m6/reports/qris.sql",
+   "labs/mod-5-1/starter/m6/reports/cities.sql",
+   "labs/mod-5-1/starter/m6/reports/customers.sql"
   ],
   "require_venv": true
  }

@@ -1,0 +1,5 @@
+-- Old and new run side by side for some time. Every morning the result of compare.py is written into
+--     compare_log(night DATE, report VARCHAR, differences INTEGER)      one row per night and report; 5 reports, so 5 rows in a complete night
+-- Write one query with one row and one column: 'go' if each of the last 5 nights has all 5 reports and no difference at all, otherwise 'wait'.
+-- "The last 5 nights" are the newest night in the table and the 4 calendar days before it. A night without a comparison is not a good night.
+-- TODO rule 4
