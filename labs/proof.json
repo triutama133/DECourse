@@ -648,7 +648,16 @@
    "labs/mod-5-1/m3_teams/marketing.sql",
    "labs/mod-5-1/m3_teams/stores.sql",
    "labs/mod-5-1/m3_teams/audit.sql",
-   "labs/mod-5-1/m3_teams/support.sql"
+   "labs/mod-5-1/m3_teams/support.sql",
+   "labs/mod-5-1/check_m4.py",
+   "labs/mod-5-1/m4_data.py",
+   "labs/mod-5-1/m4_meter.py",
+   "labs/mod-5-1/m4_bill.py",
+   "labs/mod-5-1/m4_queries/dashboard.sql",
+   "labs/mod-5-1/m4_queries/stores.sql",
+   "labs/mod-5-1/m4_queries/finance.sql",
+   "labs/mod-5-1/m4_queries/support.sql",
+   "labs/mod-5-1/m4_queries/campaign.sql"
   ],
   "work": [
    "{arg0}/m1/pipeline.py",
@@ -662,7 +671,14 @@
    "{arg0}/m3/new/marketing.sql",
    "{arg0}/m3/new/stores.sql",
    "{arg0}/m3/new/audit.sql",
-   "{arg0}/m3/new/support.sql"
+   "{arg0}/m3/new/support.sql",
+   "{arg0}/m4/bill.sql",
+   "{arg0}/m4/layout.sql",
+   "{arg0}/m4/schedule.csv",
+   "{arg0}/m4/queries/dashboard.sql",
+   "{arg0}/m4/queries/stores.sql",
+   "{arg0}/m4/queries/finance.sql",
+   "{arg0}/m4/queries/support.sql"
   ],
   "reference": [
    "labs/mod-5-1/reference/m1/pipeline.py",
@@ -676,7 +692,14 @@
    "labs/mod-5-1/reference/m3/new/marketing.sql",
    "labs/mod-5-1/reference/m3/new/stores.sql",
    "labs/mod-5-1/reference/m3/new/audit.sql",
-   "labs/mod-5-1/reference/m3/new/support.sql"
+   "labs/mod-5-1/reference/m3/new/support.sql",
+   "labs/mod-5-1/reference/m4/bill.sql",
+   "labs/mod-5-1/reference/m4/layout.sql",
+   "labs/mod-5-1/reference/m4/schedule.csv",
+   "labs/mod-5-1/reference/m4/queries/dashboard.sql",
+   "labs/mod-5-1/reference/m4/queries/stores.sql",
+   "labs/mod-5-1/reference/m4/queries/finance.sql",
+   "labs/mod-5-1/reference/m4/queries/support.sql"
   ],
   "arg": "workspace",
   "arg_example": "~/bigco",
@@ -692,7 +715,14 @@
    "labs/mod-5-1/starter/m3/new/marketing.sql",
    "labs/mod-5-1/starter/m3/new/stores.sql",
    "labs/mod-5-1/starter/m3/new/audit.sql",
-   "labs/mod-5-1/starter/m3/new/support.sql"
+   "labs/mod-5-1/starter/m3/new/support.sql",
+   "labs/mod-5-1/starter/m4/bill.sql",
+   "labs/mod-5-1/starter/m4/layout.sql",
+   "labs/mod-5-1/starter/m4/schedule.csv",
+   "labs/mod-5-1/starter/m4/queries/dashboard.sql",
+   "labs/mod-5-1/starter/m4/queries/stores.sql",
+   "labs/mod-5-1/starter/m4/queries/finance.sql",
+   "labs/mod-5-1/starter/m4/queries/support.sql"
   ],
   "require_venv": true
  }

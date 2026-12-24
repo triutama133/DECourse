@@ -1,7 +1,7 @@
 ---
 title: Big Company Missions: KopiKu Grows to 500 Stores
 duration: one or two evenings per mission
-summary: Optional missions for after the capstones. KopiKu now has 500 stores and several data teams, and new kinds of problems appear: a test that must never touch real reports, customer data that too many people can see, a table that five teams use and you must change, and more missions to come. You get the rules and a checker; you write the solution on your own computer, for free.
+summary: Optional missions for after the capstones. KopiKu now has 500 stores and several data teams, and new kinds of problems appear: a test that must never touch real reports, customer data that too many people can see, a table that five teams use and you must change, a cloud bill that is far too high, and more missions to come. You get the rules and a checker; you write the solution on your own computer, for free.
 why: Small projects teach you to make a pipeline work. In a large company most pipelines already work. The hard part is changing them without breaking the work of other people. Interviewers ask about exactly this, and few beginner courses let you practise it.
 ---
 
@@ -10,10 +10,11 @@ why: Small projects teach you to make a pipeline work. In a large company most p
 - Block a production run until exactly the same code and config have passed in dev
 - Give each job in the company exactly the access it needs in PostgreSQL, and prove what each person cannot see
 - Replace a column that five teams use, step by step, so that nobody's work breaks
+- Find the queries that cost the most, cut the bill by 95% or more, and prove that all answers stayed the same
 - Explain to an interviewer how a change travels from your laptop to production, and what stops a bad one
 
 ## @prereq
-Finish at least one capstone first (4.1 is the best match). You need Module 0.1 (virtual environment), 1.2 (idempotency, command-line options), 2.1 (DuckDB) and 2.5 (quality gates). Mission 2 also uses 1.3 (PostgreSQL). Everything runs on your own computer. No cloud account is needed and nothing costs money.
+Finish at least one capstone first (4.1 is the best match). You need Module 0.1 (virtual environment), 1.2 (idempotency, command-line options), 2.1 (DuckDB) and 2.5 (quality gates). Mission 2 also uses 1.3 (PostgreSQL), and mission 4 uses 2.6 (how warehouses bill). Everything runs on your own computer. No cloud account is needed and nothing costs money.
 
 ## @lesson How the missions work {optional}
 > **In short:** each mission is one problem from a large company. You get rules, a starter file and a checker. You write the solution yourself.
@@ -401,6 +402,119 @@ The same steps, over weeks. Tools such as Flyway, Liquibase or dbt run the numbe
 
 **What you can now say in an interview:** "I replaced a text column that five teams used with a numeric one, without downtime: expand, dual write, backfill that can run again, five queries with proven equal results, and I removed the old column only when the query log showed that nobody had read it for a week."
 
+## @lesson Mission 4: cut the cloud bill {optional}
+> **In short:** first find out which query costs the most. Then save in three ways: **run less often**, **read less**, and **stop** what nobody uses. At the end you prove that every answer is still the same.
+
+### The story
+The finance director sends you one line: "The data platform costs almost 11,000 dollars a month. Why?" Nobody knows. Every query was useful on the day that somebody wrote it. Nobody looked at the price.
+
+In many cloud warehouses you pay for the data that a query **reads** (Module 2.6). It makes no difference how small the answer is. A query that reads 250 GB to find 33 rows costs 250 GB.
+
+### Set up
+```bash
+pip install -r labs/mod-5-1/requirements.txt
+cp -r labs/mod-5-1/starter/m4 ~/bigco/
+python3 labs/mod-5-1/check.py ~/bigco --mission 4
+```
+
+You should see `Summary: 3 passed, 3 failed`.
+
+You need no cloud account. The practice table is a **scale model**: 1 MB on your disk stands for 10 GB at KopiKu. A real meter counts the bytes that each of your queries reads from the file, and turns them into dollars.
+
+> 🛠 **Try it (5 min, in your own terminal).** Look at the bill of today:
+> `python3 labs/mod-5-1/cost.py ~/bigco`
+> **You should see:** two columns, `today` and `new`, with the same numbers, because you have changed nothing yet. The total is about 10,900 dollars. The line `support` alone is about 9,100. (The numbers differ a little between versions of DuckDB.)
+
+Run this command again after every change. It is the fastest way to learn what helps and what does not.
+
+### First: who costs what?
+Do not start with the query that looks ugly. Start with the one that costs the most. For that you write `bill.sql`: one row per query, with the number of runs, the dollars, and the day when somebody last looked at the result.
+
+There is one trap. The tables `runs` and `views` both have many rows per query. If you join them directly, every run is paired with every view: 2,880 runs and 543 views give more than 1.5 million rows, and the bill is 543 times too high. Count each table **first**, then join the two small results.
+
+:::ask The dashboard runs every 15 minutes, 96 times a day. The data changes once a day, at two o'clock at night. What is the best first step?
+@options
+buy a faster warehouse, so that the 96 runs finish sooner
+* run it once after the new data is there, and show everybody the saved answer
+write the SQL in a shorter way, so that there is less to read
+@why
+95 of the 96 runs calculate exactly the same answer. No change in the SQL can save as much as not running it.
+:::
+
+### Three ways to save
+**1. Run less often.** Ask one question: how often does the data change? More runs than that are wasted. But support is different: each run is for another customer on the phone, so those 200 runs are all needed.
+
+**2. Read less.** An engine that reads Parquet can skip two things:
+- **Columns** that you do not ask for. `SELECT *` asks for all of them. The support screen shows four columns, but the query also fetches the long `receipt_text`, which is most of the file.
+- **Row groups** that cannot contain your rows. The file is divided into groups, and for each group it stores the smallest and the largest value. If the table is sorted by customer, one customer is in one group, and the engine skips the others. If the table is not sorted, every group may contain the customer, and nothing can be skipped.
+
+And if many queries need only sums, store the sums. A small table with one row per day, store and payment method answers three of the five queries. This is called a **rollup**.
+
+**3. Stop what nobody uses.** The report for last autumn's campaign still runs every hour. But be careful: finance opens its report only once a month. Rarely used is not the same as never used.
+
+:::drill python What does a query cost in a month?
+Write `monthly_usd(gb_per_run, runs_per_day)`. One terabyte is 1,000 GB and costs 6 dollars. A month has 30 days. Round to 2 decimals.
+@starter
+# write your function below this line
+
+@check
+defines("monthly_usd") ## Define monthly_usd(gb_per_run, runs_per_day).
+monthly_usd(1000, 1) == 180 ## One TB a day: 6 dollars, 30 times.
+monthly_usd(250, 200) == 9000 ## The support query, more or less.
+monthly_usd(250, 0) == 0 ## A query that never runs is free.
+monthly_usd(2, 200) == 72 ## The same 200 runs, but each one reads only 2 GB.
+@hint
+Dollars per run: `gb_per_run / 1000 * 6`. Then times the runs per day, times 30.
+@solution
+def monthly_usd(gb_per_run, runs_per_day):
+    return round(gb_per_run / 1000 * 6 * runs_per_day * 30, 2)
+:::
+
+:::drill python Which row groups must be read?
+A file has row groups. For each group you know the smallest and the largest customer number, as a pair. Write `groups_to_read(groups, customer)`: it returns how many groups **may** contain this customer.
+@starter
+# write your function below this line
+
+@check
+defines("groups_to_read") ## Define groups_to_read(groups, customer).
+groups_to_read([(1, 3000), (3001, 6000), (6001, 9000)], 4711) == 1 ## Sorted by customer: two of the three groups are skipped.
+groups_to_read([(1, 8990), (3, 9000), (2, 8998)], 4711) == 3 ## Not sorted: every group may contain the customer.
+groups_to_read([(1, 3000), (3000, 6000)], 3000) == 2 ## A customer on the border can be in both.
+groups_to_read([(1, 3000)], 9999) == 0 ## Certainly not in this file.
+@hint
+Count the pairs for which `low <= customer <= high`.
+@solution
+def groups_to_read(groups, customer):
+    return sum(low <= customer <= high for low, high in groups)
+:::
+
+:::talk A copy of the data?
+@teacher Your sales file has no useful order. For support you want the sales sorted by customer. But the dashboard needs them by day. One file can have only one order.
+@ask What do you do?
+@choice Choose the most important query, and let the others stay expensive | You would save a lot already. But there is a better way, because one of the two resources here is very cheap. Try again.
+@choice * Store the data twice: a small rollup by day, and a copy sorted by customer | Yes. In our model, storing one TB costs 20 dollars for a whole month. Reading one TB costs 6 dollars every single time.
+@choice Sort the file again before each query, so that the order is always right | To sort the file, you must read all of it. That costs more than the query itself. Try again.
+@teacher Storage is cheap, reading again and again is expensive. But every copy must be renewed by the same nightly job. A copy that somebody makes by hand is old after one day.
+:::
+
+### The five rules
+The full text is at the top of `~/bigco/m4/bill.sql`. In short:
+
+1. `bill.sql`: `(query, runs, usd, last_viewed)`, the most expensive first. A query that nobody ever viewed is in the list too.
+2. `layout.sql`: the nightly job. It reads `{raw}`, writes better files into `{out}`, and can run every night.
+3. `queries/*.sql`: the same answers as before, from your files.
+4. `schedule.csv`: how often each query runs. `0` only for a query that nobody has viewed for 90 days.
+5. The new bill is **at most 5%** of the old one. Your nightly job and the extra storage are part of the bill.
+
+The checker compares every answer with the old query, also with other data and other customers. A cheap wrong answer is not a saving.
+
+> 💡 **Practice pause:** change only `schedule.csv` first and run `cost.py`. Then change only the columns in `queries/support.sql` (it may still read `{raw}`). Write down both totals. Which of the two helped more?
+
+### How large companies do this
+Every warehouse keeps a list of all queries with the bytes or seconds that they used: `INFORMATION_SCHEMA.JOBS` in BigQuery, `QUERY_HISTORY` in Snowflake. Large companies add a **label** to each query, so that each team sees its own costs, and they set a **budget** with an alarm. This work has a name, **FinOps** (Module 3.4). The saving is always reported together with the proof: "93% cheaper, and the answers are the same."
+
+**What you can now say in an interview:** "I took a bill of about 11,000 dollars a month apart by query, found that one support lookup was over 80% of it, and brought the total below 5%: a rollup, a copy sorted by customer so that row groups are skipped, fewer runs, and one dead report switched off. I measured the bytes before and after, and compared every answer."
+
 ## @lab Lab: the missions
 Each mission has its own folder in your workspace `~/bigco` and its own part of the checker. Do them in any speed you like.
 
@@ -416,7 +530,9 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 9. **Mission 3, add.** Copy `labs/mod-5-1/starter/m3` into `~/bigco`. Write `1_expand.sql` and `2_backfill.sql`, and look at the result with `run_sql.py`.
 10. **Mission 3, ready?** Write `3_ready.sql`: first the two reasons about the numbers, then the reason about the query log.
 11. **Mission 3, move and remove.** Write the five queries in `new/`, and last `4_contract.sql`.
-12. **Proof.** When `--mission all` passes, run `python3 scripts/prove.py mod-5-1 ~/bigco`.
+12. **Mission 4, the bill.** Copy `labs/mod-5-1/starter/m4` into `~/bigco`, run `cost.py`, and write `bill.sql`.
+13. **Mission 4, save.** Change `schedule.csv`, then write `layout.sql` and the four queries. Run `cost.py` after each change.
+14. **Proof.** When `--mission all` passes, run `python3 scripts/prove.py mod-5-1 ~/bigco`.
 
 ### @files
 - labs/mod-5-1/starter/m1/pipeline.py :: Mission 1: your working file, with the six rules at the top :: starter
@@ -431,14 +547,21 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 - labs/mod-5-1/starter/m3/new/finance.sql :: Mission 3: one of the five new queries :: starter
 - labs/mod-5-1/m3_teams/finance.sql :: Mission 3: one of the five old queries :: data
 - labs/mod-5-1/run_sql.py :: Mission 3: run your files on a fresh practice database :: config
+- labs/mod-5-1/starter/m4/bill.sql :: Mission 4: who costs what, with all rules at the top :: starter
+- labs/mod-5-1/starter/m4/layout.sql :: Mission 4: the nightly job that writes better files :: starter
+- labs/mod-5-1/starter/m4/schedule.csv :: Mission 4: how often each query runs :: starter
+- labs/mod-5-1/starter/m4/queries/support.sql :: Mission 4: one of the four queries to rewrite :: starter
+- labs/mod-5-1/cost.py :: Mission 4: prints the bill, today and with your files :: config
 - labs/mod-5-1/check.py :: The checker: one part per mission, three hint levels :: test
 - labs/mod-5-1/check_m1.py :: The checks of mission 1 :: test
 - labs/mod-5-1/check_m2.py :: The checks of mission 2 :: test
 - labs/mod-5-1/check_m3.py :: The checks of mission 3 :: test
+- labs/mod-5-1/check_m4.py :: The checks of mission 4 :: test
+- labs/mod-5-1/m4_meter.py :: The meter that counts the bytes a query reads :: config
 - labs/mod-5-1/m3_data.py :: Builds the table and the query log of mission 3 :: config
 - labs/mod-5-1/m2_db.py :: Starts the private PostgreSQL for mission 2 :: config
 - labs/mod-5-1/fetch_data.py :: Makes three days of sales for 500 stores and verifies their hash :: config
-- labs/mod-5-1/requirements.txt :: DuckDB, and PostgreSQL for mission 2 :: config
+- labs/mod-5-1/requirements.txt :: DuckDB, PostgreSQL for mission 2, fsspec for mission 4 :: config
 
 ### @deliverables
 - `python3 labs/mod-5-1/check.py ~/bigco --mission all` passes on your own computer
@@ -446,6 +569,7 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 - You can explain what the fingerprint covers, and why a changed config must close the gate too
 - You can say for each of the four groups what it can see, what it cannot see, and which line of `grants.sql` decides that
 - You can explain in which order you change a shared table, and which step cannot be undone
+- You can say which query cost the most, and for each saving whether it runs less, reads less or stops something
 
 ### @verify
 ```bash
@@ -571,10 +695,27 @@ People will always make mistakes, so give the mistakes a harmless place to happe
 
 > People answer from memory. The log shows what really ran. A report that runs only once a week or once a month is the typical one that everybody forgets.
 
+### A query looks up one customer in a file of 250 GB and returns 33 rows. When does it read much less?
+- [ ] When you add LIMIT 33, because the engine then stops as soon as it has those rows
+- [ ] When the warehouse is larger, because more machines read the file at the same time
+- [x] When the file is sorted by customer, because groups without this customer are skipped
+- [ ] When the query runs at night, because the engine then has more time to find the rows
+
+> The engine compares the customer number with the smallest and largest value of each row group. Only in a sorted file do these ranges exclude most groups.
+
+### A report has not been opened for five weeks. May you switch it off?
+- [ ] Yes, five weeks is long, and a report that people need is opened on every working day
+- [x] Not yet, it may be a monthly report, so look at a longer time and ask its owner
+- [ ] No, a report must never be switched off once somebody in the company has asked for it
+- [ ] Yes, because it costs money at each run, and the owner can always write the query again
+
+> Rarely used and unused look the same in a short log. In this mission finance opens its report about once a month, and it is still needed.
+
 ## @resources
 - [The Twelve-Factor App: Config](https://12factor.net/config)
 - [GitHub Docs: Managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 - [Martin Fowler: Parallel Change (expand and contract)](https://martinfowler.com/bliki/ParallelChange.html)
+- [DuckDB documentation: Parquet performance](https://duckdb.org/docs/stable/guides/performance/file_formats)
 - [PostgreSQL documentation: Privileges](https://www.postgresql.org/docs/16/ddl-priv.html)
 - [PostgreSQL documentation: Row Security Policies](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)
 - [DuckDB documentation: Transactions](https://duckdb.org/docs/stable/sql/statements/transactions)

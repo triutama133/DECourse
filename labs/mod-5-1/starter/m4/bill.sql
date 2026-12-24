@@ -1,0 +1,19 @@
+-- Mission 4: cut the cloud bill, and prove that nobody lost anything. The rules (the checker tests each one):
+--
+--   KopiKu pays 6 dollars for every TB that a query reads. All queries read one big file, {raw}, which gets new sales once a day, at 02:00.
+--   The five queries of today are in labs/mod-5-1/m4_queries/. You write:
+--
+--   1. bill.sql           who costs what. Tables: runs(query, ran_at, bytes_read) for one month, and views(query, viewed_by, viewed_at).
+--                         One row per query: (query, runs, usd, last_viewed). usd = dollars of this month, rounded to 2 decimals (1 TB = 1e12 bytes).
+--                         The most expensive query comes first. A query that nobody ever viewed must be in the list too.
+--   2. layout.sql         runs once every night. It reads {raw} and writes better files into the folder {out}. It never changes {raw}.
+--   3. queries/<name>.sql dashboard, stores, finance and support: the same answers from your files in {out}. {today} and {customer} are filled in,
+--                         as in the old queries. For support, only the four columns that the screen shows.
+--   4. schedule.csv       how often each query runs per day. Data that changes once a day needs one run a day: everybody then looks at the saved answer.
+--                         Support is different: each run is for another customer, so all 200 must stay.
+--                         0 (switch off) is allowed only for a query that nobody has viewed in the last 90 days before the newest view.
+--   5. The new bill (your queries, the nightly layout job and the storage) is at most 5% of the old one.
+--
+-- See the bill at any time:  python3 labs/mod-5-1/cost.py ~/bigco
+
+-- TODO rule 1

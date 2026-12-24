@@ -17,7 +17,7 @@ from pathlib import Path
 
 LAB = Path(__file__).resolve().parent
 sys.path.insert(0, str(LAB))
-MISSIONS = {1: "check_m1", 2: "check_m2", 3: "check_m3"}
+MISSIONS = {1: "check_m1", 2: "check_m2", 3: "check_m3", 4: "check_m4"}
 
 passed = failed = 0
 

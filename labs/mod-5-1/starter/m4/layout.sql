@@ -1,0 +1,1 @@
+-- TODO rule 2: write better files into {out}. Example: COPY (SELECT ... FROM read_parquet('{raw}')) TO '{out}/name.parquet' (FORMAT parquet);

@@ -1,7 +1,7 @@
 ---
 title: Misi Perusahaan Besar: KopiKu Tumbuh Menjadi 500 Toko
 duration: satu atau dua malam per misi
-summary: Misi opsional untuk dikerjakan setelah capstone. KopiKu kini punya 500 toko dan beberapa tim data, dan masalah jenis baru muncul: uji coba yang tidak boleh menyentuh laporan asli, data pelanggan yang bisa dilihat terlalu banyak orang, tabel yang dipakai lima tim dan harus Anda ubah, dan misi lain yang akan menyusul. Anda mendapat aturan dan pemeriksa; solusinya Anda tulis di komputer sendiri, gratis.
+summary: Misi opsional untuk dikerjakan setelah capstone. KopiKu kini punya 500 toko dan beberapa tim data, dan masalah jenis baru muncul: uji coba yang tidak boleh menyentuh laporan asli, data pelanggan yang bisa dilihat terlalu banyak orang, tabel yang dipakai lima tim dan harus Anda ubah, tagihan cloud yang jauh terlalu tinggi, dan misi lain yang akan menyusul. Anda mendapat aturan dan pemeriksa; solusinya Anda tulis di komputer sendiri, gratis.
 why: Proyek kecil mengajari Anda membuat pipeline berjalan. Di perusahaan besar, sebagian besar pipeline sudah berjalan. Yang sulit adalah mengubahnya tanpa merusak pekerjaan orang lain. Pewawancara menanyakan hal ini, dan tidak banyak kursus pemula yang memberi kesempatan melatihnya.
 ---
 
@@ -10,10 +10,11 @@ why: Proyek kecil mengajari Anda membuat pipeline berjalan. Di perusahaan besar,
 - Menahan proses di produksi sampai kode dan config yang persis sama lulus di dev
 - Memberi setiap pekerjaan di perusahaan persis akses yang dibutuhkan di PostgreSQL, dan membuktikan apa yang tidak bisa dilihat setiap orang
 - Mengganti kolom yang dipakai lima tim, selangkah demi selangkah, tanpa merusak pekerjaan siapa pun
+- Menemukan query yang paling mahal, memangkas tagihan 95% atau lebih, dan membuktikan bahwa semua jawaban tetap sama
 - Menjelaskan kepada pewawancara bagaimana perubahan berjalan dari laptop Anda ke produksi, dan apa yang menghentikan perubahan yang buruk
 
 ## @prereq
-Selesaikan minimal satu capstone dulu (4.1 paling cocok). Anda perlu Modul 0.1 (virtual environment), 1.2 (idempotensi, opsi command line), 2.1 (DuckDB), dan 2.5 (quality gate). Misi 2 juga memakai 1.3 (PostgreSQL). Semuanya berjalan di komputer Anda sendiri. Anda tidak perlu akun cloud dan tidak ada biaya.
+Selesaikan minimal satu capstone dulu (4.1 paling cocok). Anda perlu Modul 0.1 (virtual environment), 1.2 (idempotensi, opsi command line), 2.1 (DuckDB), dan 2.5 (quality gate). Misi 2 juga memakai 1.3 (PostgreSQL), dan misi 4 memakai 2.6 (cara warehouse menagih). Semuanya berjalan di komputer Anda sendiri. Anda tidak perlu akun cloud dan tidak ada biaya.
 
 ## @lesson Cara kerja misi {optional}
 > **Intinya:** setiap misi adalah satu masalah dari perusahaan besar. Anda mendapat aturan, file awal, dan pemeriksa. Solusinya Anda tulis sendiri.
@@ -401,6 +402,119 @@ Langkahnya sama, selama berminggu-minggu. Alat seperti Flyway, Liquibase, atau d
 
 **Yang kini bisa Anda katakan saat wawancara:** "Saya mengganti kolom teks yang dipakai lima tim dengan kolom angka, tanpa downtime: expand, dual write, backfill yang bisa dijalankan ulang, lima query dengan hasil yang terbukti sama, dan kolom lama baru saya buang setelah query log menunjukkan bahwa selama seminggu tidak ada yang membacanya."
 
+## @lesson Misi 4: memangkas tagihan cloud {optional}
+> **Intinya:** cari tahu dulu query mana yang paling mahal. Lalu hemat dengan tiga cara: **jalankan lebih jarang**, **baca lebih sedikit**, dan **hentikan** yang tidak dipakai siapa pun. Di akhir, Anda membuktikan bahwa semua jawabannya tetap sama.
+
+### Ceritanya
+Direktur keuangan mengirim satu kalimat: "Platform data ini biayanya hampir 11.000 dolar sebulan. Mengapa?" Tidak ada yang tahu. Setiap query berguna pada hari ia ditulis. Tidak ada yang melihat harganya.
+
+Di banyak cloud warehouse Anda membayar untuk data yang **dibaca** oleh query (Modul 2.6). Sekecil apa pun jawabannya, tidak ada bedanya. Query yang membaca 250 GB untuk menemukan 33 baris tetap ditagih 250 GB.
+
+### Persiapan
+```bash
+pip install -r labs/mod-5-1/requirements.txt
+cp -r labs/mod-5-1/starter/m4 ~/bigco/
+python3 labs/mod-5-1/check.py ~/bigco --mission 4
+```
+
+Anda akan melihat `Summary: 3 passed, 3 failed`.
+
+Anda tidak perlu akun cloud. Tabel latihannya adalah **model berskala**: 1 MB di disk Anda mewakili 10 GB di KopiKu. Sebuah meteran sungguhan menghitung byte yang dibaca setiap query dari file, lalu mengubahnya menjadi dolar.
+
+> 🛠 **Coba sendiri (5 menit, di terminal Anda).** Lihat tagihan hari ini:
+> `python3 labs/mod-5-1/cost.py ~/bigco`
+> **Seharusnya Anda melihat:** dua kolom, `today` dan `new`, dengan angka yang sama, karena Anda belum mengubah apa pun. Totalnya sekitar 10.900 dolar. Baris `support` saja sekitar 9.100. (Angkanya sedikit berbeda di antara versi DuckDB.)
+
+Jalankan perintah ini lagi setelah setiap perubahan. Ini cara tercepat untuk belajar apa yang membantu dan apa yang tidak.
+
+### Pertama: siapa menghabiskan berapa?
+Jangan mulai dari query yang tampak jelek. Mulailah dari yang paling mahal. Untuk itu Anda menulis `bill.sql`: satu baris per query, dengan jumlah proses, biaya dalam dolar, dan hari terakhir seseorang melihat hasilnya.
+
+Ada satu jebakan. Tabel `runs` dan `views` sama-sama punya banyak baris per query. Kalau Anda langsung men-join keduanya, setiap proses dipasangkan dengan setiap tampilan: 2.880 proses dan 543 tampilan menghasilkan lebih dari 1,5 juta baris, dan tagihannya 543 kali terlalu besar. Hitung setiap tabel **dulu**, baru join kedua hasil kecilnya.
+
+:::ask Dashboard berjalan setiap 15 menit, 96 kali sehari. Datanya berubah sekali sehari, pukul dua malam. Apa langkah pertama yang terbaik?
+@options
+beli warehouse yang lebih cepat, supaya 96 proses itu lebih cepat selesai
+* jalankan sekali setelah data baru masuk, lalu tampilkan jawaban yang tersimpan kepada semua orang
+tulis SQL-nya lebih pendek, supaya yang dibaca lebih sedikit
+@why
+95 dari 96 proses itu menghitung jawaban yang persis sama. Tidak ada perubahan SQL yang bisa menghemat sebanyak tidak menjalankannya.
+:::
+
+### Tiga cara berhemat
+**1. Jalankan lebih jarang.** Ajukan satu pertanyaan: seberapa sering datanya berubah? Proses yang lebih sering dari itu terbuang percuma. Tetapi support berbeda: setiap proses adalah untuk pelanggan lain yang sedang menelepon, jadi 200 proses itu semuanya dibutuhkan.
+
+**2. Baca lebih sedikit.** Engine yang membaca Parquet bisa melewati dua hal:
+- **Kolom** yang tidak Anda minta. `SELECT *` meminta semuanya. Layar support menampilkan empat kolom, tetapi query-nya juga mengambil `receipt_text` yang panjang, padahal kolom itulah bagian terbesar dari file.
+- **Row group** yang tidak mungkin berisi baris Anda. File dibagi menjadi beberapa grup, dan untuk setiap grup tercatat nilai terkecil dan terbesarnya. Kalau tabel diurutkan menurut pelanggan, satu pelanggan ada di satu grup, dan engine melewati yang lain. Kalau tidak diurutkan, setiap grup mungkin berisi pelanggan itu, dan tidak ada yang bisa dilewati.
+
+Dan kalau banyak query hanya butuh jumlah total, simpan totalnya. Sebuah tabel kecil dengan satu baris per hari, toko, dan metode pembayaran menjawab tiga dari lima query. Ini disebut **rollup**.
+
+**3. Hentikan yang tidak dipakai.** Laporan untuk kampanye musim lalu masih berjalan setiap jam. Tetapi hati-hati: tim keuangan membuka laporannya hanya sebulan sekali. Jarang dipakai tidak sama dengan tidak pernah dipakai.
+
+:::drill python Berapa biaya sebuah query dalam sebulan?
+Tulis `monthly_usd(gb_per_run, runs_per_day)`. Satu terabyte adalah 1.000 GB dan harganya 6 dolar. Satu bulan 30 hari. Bulatkan ke 2 desimal.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("monthly_usd") ## Definisikan monthly_usd(gb_per_run, runs_per_day).
+monthly_usd(1000, 1) == 180 ## Satu TB sehari: 6 dolar, 30 kali.
+monthly_usd(250, 200) == 9000 ## Kira-kira seperti query support.
+monthly_usd(250, 0) == 0 ## Query yang tidak pernah berjalan itu gratis.
+monthly_usd(2, 200) == 72 ## Tetap 200 proses, tetapi masing-masing hanya membaca 2 GB.
+@hint
+Dolar per proses: `gb_per_run / 1000 * 6`. Lalu kalikan jumlah proses per hari, kalikan 30.
+@solution
+def monthly_usd(gb_per_run, runs_per_day):
+    return round(gb_per_run / 1000 * 6 * runs_per_day * 30, 2)
+:::
+
+:::drill python Row group mana yang harus dibaca?
+Sebuah file punya beberapa row group. Untuk setiap grup Anda tahu nomor pelanggan terkecil dan terbesar, sebagai pasangan. Tulis `groups_to_read(groups, customer)`: fungsi ini mengembalikan berapa grup yang **mungkin** berisi pelanggan itu.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("groups_to_read") ## Definisikan groups_to_read(groups, customer).
+groups_to_read([(1, 3000), (3001, 6000), (6001, 9000)], 4711) == 1 ## Diurutkan menurut pelanggan: dua dari tiga grup dilewati.
+groups_to_read([(1, 8990), (3, 9000), (2, 8998)], 4711) == 3 ## Tidak diurutkan: setiap grup mungkin berisi pelanggan itu.
+groups_to_read([(1, 3000), (3000, 6000)], 3000) == 2 ## Pelanggan di perbatasan bisa ada di keduanya.
+groups_to_read([(1, 3000)], 9999) == 0 ## Pasti tidak ada di file ini.
+@hint
+Hitung pasangan yang memenuhi `low <= customer <= high`.
+@solution
+def groups_to_read(groups, customer):
+    return sum(low <= customer <= high for low, high in groups)
+:::
+
+:::talk Menyalin datanya?
+@teacher File penjualan Anda tidak punya urutan yang berguna. Untuk support, Anda ingin penjualan diurutkan menurut pelanggan. Tetapi dashboard membutuhkannya menurut hari. Satu file hanya bisa punya satu urutan.
+@ask Apa yang Anda lakukan?
+@choice Pilih query yang paling penting, dan biarkan yang lain tetap mahal | Itu saja sudah menghemat banyak. Tetapi ada cara yang lebih baik, karena salah satu dari dua sumber daya di sini sangat murah. Coba lagi.
+@choice * Simpan datanya dua kali: rollup kecil menurut hari, dan salinan yang diurutkan menurut pelanggan | Ya. Di model kita, menyimpan satu TB biayanya 20 dolar untuk sebulan penuh. Membaca satu TB biayanya 6 dolar setiap kali.
+@choice Urutkan ulang file itu sebelum setiap query, supaya urutannya selalu benar | Untuk mengurutkan file, Anda harus membaca seluruhnya. Itu lebih mahal daripada query-nya sendiri. Coba lagi.
+@teacher Penyimpanan murah, membaca berulang-ulang mahal. Tetapi setiap salinan harus diperbarui oleh proses malam yang sama. Salinan yang dibuat dengan tangan sudah usang setelah satu hari.
+:::
+
+### Lima aturan
+Teks lengkapnya ada di bagian atas `~/bigco/m4/bill.sql`. Singkatnya:
+
+1. `bill.sql`: `(query, runs, usd, last_viewed)`, yang paling mahal di atas. Query yang tidak pernah dilihat siapa pun juga ada di daftar.
+2. `layout.sql`: proses malam. Ia membaca `{raw}`, menulis file yang lebih baik ke `{out}`, dan bisa berjalan setiap malam.
+3. `queries/*.sql`: jawaban yang sama seperti sebelumnya, dari file Anda.
+4. `schedule.csv`: seberapa sering setiap query berjalan. `0` hanya untuk query yang selama 90 hari tidak dilihat siapa pun.
+5. Tagihan baru **paling banyak 5%** dari yang lama. Proses malam Anda dan penyimpanan tambahan termasuk dalam tagihan.
+
+Pemeriksa membandingkan setiap jawaban dengan query lama, juga dengan data lain dan pelanggan lain. Jawaban yang murah tetapi salah bukanlah penghematan.
+
+> 💡 **Jeda latihan:** ubah `schedule.csv` saja dulu dan jalankan `cost.py`. Lalu ubah hanya kolom di `queries/support.sql` (boleh tetap membaca `{raw}`). Catat kedua totalnya. Mana yang lebih membantu?
+
+### Cara perusahaan besar melakukannya
+Setiap warehouse mencatat semua query beserta byte atau detik yang dipakainya: `INFORMATION_SCHEMA.JOBS` di BigQuery, `QUERY_HISTORY` di Snowflake. Perusahaan besar menambahkan **label** pada setiap query supaya setiap tim melihat biayanya sendiri, dan memasang **anggaran** dengan alarm. Pekerjaan ini punya nama, **FinOps** (Modul 3.4). Penghematan selalu dilaporkan bersama buktinya: "93% lebih murah, dan jawabannya sama."
+
+**Yang kini bisa Anda katakan saat wawancara:** "Saya mengurai tagihan sekitar 11.000 dolar sebulan per query, menemukan bahwa satu pencarian support menghabiskan lebih dari 80%, lalu menurunkan totalnya ke bawah 5%: rollup, salinan yang diurutkan menurut pelanggan sehingga row group bisa dilewati, proses yang lebih jarang, dan satu laporan mati dimatikan. Saya mengukur byte sebelum dan sesudahnya, dan membandingkan setiap jawaban."
+
 ## @lab Lab: misi-misinya
 Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pemeriksa. Kerjakan dengan kecepatan yang Anda suka.
 
@@ -416,7 +530,9 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 9. **Misi 3, tambah.** Salin `labs/mod-5-1/starter/m3` ke `~/bigco`. Tulis `1_expand.sql` dan `2_backfill.sql`, lalu lihat hasilnya dengan `run_sql.py`.
 10. **Misi 3, siap?** Tulis `3_ready.sql`: mulai dari dua alasan tentang angka, lalu alasan tentang query log.
 11. **Misi 3, pindah dan buang.** Tulis lima query di `new/`, dan terakhir `4_contract.sql`.
-12. **Bukti.** Setelah `--mission all` lulus, jalankan `python3 scripts/prove.py mod-5-1 ~/bigco`.
+12. **Misi 4, tagihan.** Salin `labs/mod-5-1/starter/m4` ke `~/bigco`, jalankan `cost.py`, dan tulis `bill.sql`.
+13. **Misi 4, hemat.** Ubah `schedule.csv`, lalu tulis `layout.sql` dan empat query. Jalankan `cost.py` setelah setiap perubahan.
+14. **Bukti.** Setelah `--mission all` lulus, jalankan `python3 scripts/prove.py mod-5-1 ~/bigco`.
 
 ### @files
 - labs/mod-5-1/starter/m1/pipeline.py :: Misi 1: file kerja Anda, dengan enam aturan di bagian atas :: starter
@@ -431,14 +547,21 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 - labs/mod-5-1/starter/m3/new/finance.sql :: Misi 3: salah satu dari lima query baru :: starter
 - labs/mod-5-1/m3_teams/finance.sql :: Misi 3: salah satu dari lima query lama :: data
 - labs/mod-5-1/run_sql.py :: Misi 3: jalankan file Anda pada database latihan yang baru :: config
+- labs/mod-5-1/starter/m4/bill.sql :: Misi 4: siapa menghabiskan berapa, dengan semua aturan di bagian atas :: starter
+- labs/mod-5-1/starter/m4/layout.sql :: Misi 4: proses malam yang menulis file yang lebih baik :: starter
+- labs/mod-5-1/starter/m4/schedule.csv :: Misi 4: seberapa sering setiap query berjalan :: starter
+- labs/mod-5-1/starter/m4/queries/support.sql :: Misi 4: salah satu dari empat query yang ditulis ulang :: starter
+- labs/mod-5-1/cost.py :: Misi 4: mencetak tagihan, hari ini dan dengan file Anda :: config
 - labs/mod-5-1/check.py :: Pemeriksa: satu bagian per misi, tiga tingkat petunjuk :: test
 - labs/mod-5-1/check_m1.py :: Pemeriksaan untuk misi 1 :: test
 - labs/mod-5-1/check_m2.py :: Pemeriksaan untuk misi 2 :: test
 - labs/mod-5-1/check_m3.py :: Pemeriksaan untuk misi 3 :: test
+- labs/mod-5-1/check_m4.py :: Pemeriksaan untuk misi 4 :: test
+- labs/mod-5-1/m4_meter.py :: Meteran yang menghitung byte yang dibaca query :: config
 - labs/mod-5-1/m3_data.py :: Membuat tabel dan query log untuk misi 3 :: config
 - labs/mod-5-1/m2_db.py :: Menjalankan PostgreSQL terpisah untuk misi 2 :: config
 - labs/mod-5-1/fetch_data.py :: Membuat data penjualan tiga hari untuk 500 toko dan memeriksa hash-nya :: config
-- labs/mod-5-1/requirements.txt :: DuckDB, dan PostgreSQL untuk misi 2 :: config
+- labs/mod-5-1/requirements.txt :: DuckDB, PostgreSQL untuk misi 2, fsspec untuk misi 4 :: config
 
 ### @deliverables
 - `python3 labs/mod-5-1/check.py ~/bigco --mission all` lulus di komputer Anda sendiri
@@ -446,6 +569,7 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 - Anda bisa menjelaskan apa saja yang dicakup sidik jari, dan mengapa perubahan config juga harus menutup gerbang
 - Untuk setiap grup dari empat grup itu, Anda bisa menyebutkan apa yang bisa dilihat, apa yang tidak, dan baris `grants.sql` mana yang menentukannya
 - Anda bisa menjelaskan dalam urutan apa tabel bersama diubah, dan langkah mana yang tidak bisa dibatalkan
+- Anda bisa menyebutkan query mana yang paling mahal, dan untuk setiap penghematan: apakah ia mengurangi proses, mengurangi bacaan, atau menghentikan sesuatu
 
 ### @verify
 ```bash
@@ -571,10 +695,27 @@ Orang akan selalu berbuat salah, jadi beri kesalahan itu tempat yang tidak berba
 
 > Orang menjawab dari ingatan. Log menunjukkan apa yang benar-benar berjalan. Laporan yang berjalan seminggu atau sebulan sekali biasanya yang dilupakan semua orang.
 
+### Sebuah query mencari satu pelanggan di file 250 GB dan mengembalikan 33 baris. Kapan ia membaca jauh lebih sedikit?
+- [ ] Kalau Anda menambahkan LIMIT 33, karena engine berhenti begitu baris itu ditemukan
+- [ ] Kalau warehouse-nya lebih besar, karena lebih banyak mesin membaca file bersamaan
+- [x] Kalau file diurutkan menurut pelanggan, karena grup tanpa pelanggan itu dilewati
+- [ ] Kalau query berjalan malam hari, karena engine punya lebih banyak waktu mencarinya
+
+> Engine membandingkan nomor pelanggan dengan nilai terkecil dan terbesar di setiap row group. Hanya di file yang terurut rentang itu menyingkirkan sebagian besar grup.
+
+### Sebuah laporan sudah lima minggu tidak dibuka. Bolehkah Anda mematikannya?
+- [ ] Ya, lima minggu itu lama, dan laporan yang dibutuhkan pasti dibuka setiap hari kerja
+- [x] Belum, mungkin itu laporan bulanan: lihat rentang lebih panjang, tanya pemiliknya
+- [ ] Tidak, laporan tidak boleh dimatikan lagi begitu ada orang yang pernah memintanya
+- [ ] Ya, karena setiap prosesnya berbiaya, dan pemiliknya selalu bisa menulis ulang query-nya
+
+> Jarang dipakai dan tidak dipakai terlihat sama di log yang pendek. Di misi ini tim keuangan membuka laporannya sekitar sebulan sekali, dan laporan itu tetap dibutuhkan.
+
 ## @resources
 - [The Twelve-Factor App: Config](https://12factor.net/config)
 - [GitHub Docs: Mengelola environment untuk deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 - [Martin Fowler: Parallel Change (expand and contract)](https://martinfowler.com/bliki/ParallelChange.html)
+- [Dokumentasi DuckDB: Performa Parquet](https://duckdb.org/docs/stable/guides/performance/file_formats)
 - [Dokumentasi PostgreSQL: Hak akses](https://www.postgresql.org/docs/16/ddl-priv.html)
 - [Dokumentasi PostgreSQL: Row Security Policies](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)
 - [Dokumentasi DuckDB: Transaksi](https://duckdb.org/docs/stable/sql/statements/transactions)

@@ -4,6 +4,7 @@
 # when it passes on newer versions, update the numbers here; when it fails, fix the course first.
 annotated-types==0.8.0
 duckdb==2.0.1
+fsspec==2026.9.0
 fasteners==0.20
 iniconfig==2.3.1
 numpy==2.5.5

@@ -279,8 +279,8 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-5-1 ~/bigco",
   "argExample": "~/bigco",
-  "tests": "c4b95f42",
-  "starter": "d3b92310",
-  "reference": "d35c5745"
+  "tests": "4392e634",
+  "starter": "d1727be2",
+  "reference": "b3633ed6"
  }
 };
