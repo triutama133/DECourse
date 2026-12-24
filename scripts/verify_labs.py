@@ -146,9 +146,19 @@ def broken_in_output(out):
 
 
 def check_pytest(target):
-    """Return (ok, message)."""
+    """Return (ok, message). The runs get a temporary folder of their own, to see whether the lab leaves files behind."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="vl_", ignore_cleanup_errors=True) as own:
+        ok, msg = run_pytest(target, own)
+        left = sorted(p.name for p in Path(own).iterdir() if p.name.startswith(("kopiku_", "rag_pg_", "cdc_pg_")))
+    if ok and left:
+        return False, f"LEAVES FILES BEHIND in the temporary folder: {', '.join(left)} (see labs/conftest.py)"
+    return ok, msg
+
+
+def run_pytest(target, own_tmp):
     py = [sys.executable, "-m", "pytest", target, "-q", "-x", "--no-header", "-p", "no:cacheprovider"]
-    code, out, secs_ref = run(py, {"LAB_DIR": "reference"})
+    code, out, secs_ref = run(py, {"LAB_DIR": "reference", "TMPDIR": own_tmp})
     ref = counts(out)
     if code != 0 and code != 5:
         return False, f"REFERENCE FAILS ({ref or out.strip()[-300:]})"
@@ -158,7 +168,7 @@ def check_pytest(target):
     with tempfile.TemporaryDirectory() as tmp:
         xml = Path(tmp) / "starter.xml"
         py = [sys.executable, "-m", "pytest", target, "-q", "--no-header", "-p", "no:cacheprovider", f"--junitxml={xml}"]
-        code, out, secs_st = run(py)
+        code, out, secs_st = run(py, {"TMPDIR": own_tmp})
         broken = broken_in_junit(xml)
     st = counts(out)
     if code == 0:
