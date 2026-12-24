@@ -630,7 +630,7 @@ CREATE OR REPLACE WAREHOUSE kopiku_etl_wh
 > **Seharusnya Anda melihat:** setiap dry run mencetak byte yang akan diproses, dan `SELECT *` beberapa kali lipat query satu kolom. Eksekusi sungguhan pertama query `CA` menunjukkan `cache_hit = false`; eksekusi kedua yang identik dijawab dari result cache, dengan `cache_hit = true` dan `total_bytes_billed = 0` (`ResultCache` dari materi 4, di warehouse sungguhan). Hasil ukur: eksekusi pertama memproses 125.447.266 byte dan menagih 125.829.120 (Google membulatkan ke atas ke megabyte utuh); yang kedua menagih `0`. Turunkan batasnya ke `20000000` dan BigQuery menolak menjalankannya: `Query exceeded limit for bytes billed`.
 
 ## @lesson Cloud sungguhan pertama Anda: muat KopiKu ke BigQuery, gratis {optional}
-> **Singkatnya:** Anda membuat proyek BigQuery gratis, memuat pesanan KopiKu yang sudah Anda kenal, membersihkannya dengan SQL, lalu memeriksa bahwa cloud memberi angka yang sama dengan laptop Anda di Lab 0.2. Sekitar 60 sampai 90 menit, tanpa kartu pembayaran.
+> **Intinya:** Anda membuat proyek BigQuery gratis, memuat pesanan KopiKu yang sudah Anda kenal, membersihkannya dengan SQL, lalu memeriksa bahwa cloud memberi angka yang sama dengan laptop Anda di Lab 0.2. Sekitar 60 sampai 90 menit, tanpa kartu pembayaran.
 
 > **Status:** diukur di proyek BigQuery gratis sungguhan pada 24 Desember 2026. Setiap perintah dan angka di bawah berasal dari percobaan itu.
 
@@ -722,7 +722,7 @@ gcloud auth revoke
 **Yang kini bisa Anda katakan di wawancara:** "Saya memuat file CSV mentah ke BigQuery, membersihkannya dengan SQL menjadi tabel berpartisi, mencocokkan totalnya dengan perhitungan lain, dan memakai dry run untuk menunjukkan bahwa partisi memangkas byte yang dibaca sekitar 15 kali." Setiap katanya benar, karena Anda sendiri yang mengerjakannya.
 
 ## @lesson KopiKu di Snowflake sungguhan: masa coba gratis {optional}
-> **Singkatnya:** Anda memuat pesanan KopiKu ke akun Snowflake sungguhan, membersihkannya, mencocokkan angkanya dengan Lab 0.2, lalu tidak sengaja menghapus satu tabel penuh dan mengembalikannya dengan satu kata. Sekitar 60 sampai 90 menit, tanpa kartu pembayaran.
+> **Intinya:** Anda memuat pesanan KopiKu ke akun Snowflake sungguhan, membersihkannya, mencocokkan angkanya dengan Lab 0.2, lalu tidak sengaja menghapus satu tabel penuh dan mengembalikannya dengan satu kata. Sekitar 60 sampai 90 menit, tanpa kartu pembayaran.
 
 > **Status:** diukur di akun trial sungguhan (AWS, region Jakarta) pada 24 Desember 2026.
 
@@ -940,7 +940,7 @@ Paket SSIS adalah file `.dtsx`, yaitu XML: Anda bisa mencarinya dengan `grep` un
 > **Seharusnya Anda melihat:** run 1 memindahkan watermark dari `2010-01-01` ke `2017-09-05 08:06` dan menyalin `5` baris, run 2 menyalin `2`, run 3 menyalin `0`. Run 4 juga menyalin `0`: baris 8 bertanda waktu sebelum watermark yang tersimpan (`2017-09-07 09:01`), sehingga sumber berakhir dengan `8` baris dan salinan dengan `7`, dan tidak ada error yang memberi tahu Anda. Watermark memercayai jam milik sumber. Ini masalah "ties dan late updates" di Modul 1.6, dan obatnya sama: baca ulang sedikit tumpang tindih sebelum watermark dan buat pemuatannya idempoten, atau pilih menurut waktu baris dimuat alih-alih timestamp bisnis, seperti model dbt di Modul 2.3. Diukur pada SQL Server 2025 (17.0) di Docker.
 
 ## @lesson KopiKu di Azure sungguhan: data lake dan Data Factory {optional}
-> **Singkatnya:** Anda membangun data lake dan pipeline Data Factory di Azure sungguhan dari satu file, melihat pipeline-nya gagal karena tidak punya izin, memperbaikinya, dan mengubah CSV KopiKu menjadi Parquet. Sekitar 90 menit. Yang ini butuh kartu pembayaran untuk mendaftar.
+> **Intinya:** Anda membangun data lake dan pipeline Data Factory di Azure sungguhan dari satu file, melihat pipeline-nya gagal karena tidak punya izin, memperbaikinya, dan mengubah CSV KopiKu menjadi Parquet. Sekitar 90 menit. Yang ini butuh kartu pembayaran untuk mendaftar.
 
 > **Status:** diukur di akun gratis sungguhan (region Singapura) pada 24 Desember 2026.
 
@@ -1043,7 +1043,7 @@ Penghapusannya butuh beberapa menit. Daftarnya tidak boleh lagi menampilkan `kop
 ## @part Stack data Amazon
 
 ## @lesson KopiKu di AWS sungguhan: S3, Glue, dan Athena {optional}
-> **Singkatnya:** Anda menaruh file KopiKu di S3, bekerja sebagai pengguna terbatas dan bukan login utama yang serba bisa, membersihkan data dengan SQL di Athena, dan melihat bagaimana tata letak tabel yang baik memangkas byte yang Anda bayar sampai ratusan kali. Sekitar 90 menit.
+> **Intinya:** Anda menaruh file KopiKu di S3, bekerja sebagai pengguna terbatas dan bukan login utama yang serba bisa, membersihkan data dengan SQL di Athena, dan melihat bagaimana tata letak tabel yang baik memangkas byte yang Anda bayar sampai ratusan kali. Sekitar 90 menit.
 
 > **Status:** diukur di akun Free plan sungguhan (region Singapura) pada 24 Desember 2026.
 

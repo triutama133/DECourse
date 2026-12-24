@@ -15,7 +15,7 @@ why: Proyek kecil mengajari Anda membuat pipeline berjalan. Di perusahaan besar,
 Selesaikan minimal satu capstone dulu (4.1 paling cocok). Anda perlu Modul 0.1 (virtual environment), 1.2 (idempotensi, opsi command line), 2.1 (DuckDB), dan 2.5 (quality gate). Misi 2 juga memakai 1.3 (PostgreSQL). Semuanya berjalan di komputer Anda sendiri. Anda tidak perlu akun cloud dan tidak ada biaya.
 
 ## @lesson Cara kerja misi {optional}
-> **Singkatnya:** setiap misi adalah satu masalah dari perusahaan besar. Anda mendapat aturan, file awal, dan pemeriksa. Solusinya Anda tulis sendiri.
+> **Intinya:** setiap misi adalah satu masalah dari perusahaan besar. Anda mendapat aturan, file awal, dan pemeriksa. Solusinya Anda tulis sendiri.
 
 KopiKu mulai dari satu toko. Sekarang tokonya **500**. Ada tim data, tim keuangan, dan tim pemasaran, dan semuanya membaca tabel yang sama. Kalau ada yang rusak, itu bukan lagi masalah Anda sendiri.
 
@@ -45,7 +45,7 @@ Hasil merah sebelum mulai itu wajar, dan berguna: ia membuktikan bahwa pemeriksa
 :::
 
 ## @lesson Misi 1: tempat yang aman untuk salah {optional}
-> **Singkatnya:** Anda menjalankan pipeline yang sama di dua tempat. **Dev** kecil dan aman. **Produksi** (prod) berisi laporan asli. Perubahan boleh masuk ke prod hanya setelah lulus di dev.
+> **Intinya:** Anda menjalankan pipeline yang sama di dua tempat. **Dev** kecil dan aman. **Produksi** (prod) berisi laporan asli. Perubahan boleh masuk ke prod hanya setelah lulus di dev.
 
 ### Ceritanya
 Hari Senin seorang rekan mencoba perubahan kecil di pipeline penjualan. Database-nya cuma satu, jadi uji coba itu menulis ke database asli. Pukul sembilan tim keuangan membuka laporannya: setengah pendapatan hilang. Rekan itu tidak melakukan hal yang aneh. Perusahaannya memang **tidak punya tempat yang aman untuk salah**.
@@ -149,7 +149,7 @@ Ada satu perbedaan penting: di perusahaan sungguhan, seseorang sama sekali tidak
 **Yang kini bisa Anda katakan saat wawancara:** "Saya menjalankan satu pipeline di dev dan prod dengan semua perbedaan di config. Proses prod ditolak kecuali sidik jari dari persis kode dan config itu sudah lulus di dev, dan saya menguji bahwa perubahan config menutup gerbangnya lagi."
 
 ## @lesson Misi 2: siapa boleh melihat apa {optional}
-> **Singkatnya:** hari ini setiap login di KopiKu bisa membaca semua nomor telepon dan menghapus semua penjualan. Anda menutup semuanya dulu, lalu membuka persis apa yang dibutuhkan setiap pekerjaan. Ini disebut **least privilege** (hak akses minimum).
+> **Intinya:** hari ini setiap login di KopiKu bisa membaca semua nomor telepon dan menghapus semua penjualan. Anda menutup semuanya dulu, lalu membuka persis apa yang dibutuhkan setiap pekerjaan. Ini disebut **least privilege** (hak akses minimum).
 
 ### Ceritanya
 Seorang mahasiswa magang di tim pemasaran. Pada hari kedua ia membuka tabel pelanggan, sekadar melihat-lihat, dan menemukan nama, nomor telepon, dan tanggal lahir semua pelanggan. Tidak ada yang diretas. Bertahun-tahun lalu, ketika KopiKu baru punya satu toko, seseorang menulis "semua orang boleh melakukan semuanya" karena itu mudah. Tidak ada yang pernah mengubahnya.

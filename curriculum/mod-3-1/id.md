@@ -527,7 +527,7 @@ Materi berikutnya adalah lab lengkap yang sudah diuji untuk ini: tabel KopiKu An
 > **Seharusnya Anda melihat:** `12` baris baru di run 1, `8` di run 2 (`20` di bronze), `0` di run 3, dan `0` lagi di run 4: file koreksi itu memakai nama yang sudah dikenal checkpoint, sehingga barisnya tidak pernah masuk dan tidak ada yang melaporkannya. Auto Loader berperilaku sama secara default, itulah sebabnya mitra harus mengirim koreksi sebagai file baru, dan menghapus checkpoint (yang memproses ulang semuanya) adalah sebuah keputusan, bukan perbaikan. Di Databricks Anda akan menulis `.format("cloudFiles")` dan mendapat inferensi skema serta penanganan kolom baru di atasnya. Diukur dengan Spark 4.3.0 dalam mode lokal.
 
 ## @lesson KopiKu di Databricks sungguhan, gratis {optional}
-> **Singkatnya:** Anda menaruh pesanan KopiKu di workspace Databricks sungguhan, membangun tabel bronze, silver, dan gold, memeriksa bahwa angkanya cocok dengan Lab 0.2, lalu tidak sengaja menghapus data dan mengembalikannya. Sekitar 60 sampai 90 menit, tanpa kartu pembayaran.
+> **Intinya:** Anda menaruh pesanan KopiKu di workspace Databricks sungguhan, membangun tabel bronze, silver, dan gold, memeriksa bahwa angkanya cocok dengan Lab 0.2, lalu tidak sengaja menghapus data dan mengembalikannya. Sekitar 60 sampai 90 menit, tanpa kartu pembayaran.
 
 > **Status:** diukur di workspace Free Edition sungguhan pada 24 Desember 2026.
 

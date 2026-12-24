@@ -180,6 +180,9 @@ function buildModule(dir) {
   pair(m, 'lab deliverables', P.id.lab.deliverables, P.en.lab.deliverables);
   pair(m, 'quiz', P.id.quiz, P.en.quiz, (a, b) => a.correct === b.correct);
   pair(m, 'resources', P.id.resources, P.en.resources, (a, b) => a.url === b.url);
+  // the app shows the ENGLISH box on the Indonesian page when it finds no Indonesian one, so both languages need the same boxes, with the words the app knows
+  for (const [box, re] of [['"In short" / "Intinya"', /^>\s*\*\*(?:In short|Intinya|Ringkasan|TL;DR):?\*\*/gim], ['"Try it" / "Coba sendiri"', /^>\s*(?:🛠|\*\*(?:Try it|Coba sendiri))/gimu]])
+    P.en.lessons.forEach((l, i) => { const o = P.id.lessons[i], n = (x) => (x.body.match(re) || []).length; if (o && n(l) !== n(o)) err(m, `lesson ${i + 1} "${l.title}": ${n(l)} ${box} box(es) in en but ${n(o)} in id`); });
   if (fences(P.id.lab.steps) !== fences(P.en.lab.steps)) err(m, 'lab steps: code fence count differs between languages');
   if (fences(P.id.lab.verify) !== fences(P.en.lab.verify)) err(m, 'lab verify: code fence count differs between languages');
   for (const l of LANGS) for (const [i, ls] of P[l].lessons.entries()) if (fences(ls.body) % 2) err(m, `${l} lesson ${i + 1}: unbalanced code fence`);
