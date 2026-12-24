@@ -1,0 +1,4 @@
+{
+  "dev":  {"database": "dev/sales.duckdb",  "max_store_id": "TODO: dev works on stores 1 to 50 only", "max_reject_rate": 0.02},
+  "prod": {"database": "prod/sales.duckdb", "max_store_id": null, "max_reject_rate": 0.02}
+}

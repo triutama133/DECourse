@@ -269,7 +269,7 @@ for (const d of [...dirs].sort()) { const mod = buildModule(d); if (mod) built[d
 
 const missing = [];
 const data = levels.map((L) => ({
-  levelId: L.levelId, levelTitle: L.levelTitle, levelSubtitle: L.levelSubtitle, badge: L.badge, badgeColor: L.badgeColor,
+  levelId: L.levelId, levelTitle: L.levelTitle, levelSubtitle: L.levelSubtitle, badge: L.badge, badgeColor: L.badgeColor, ...(L.optional ? { optional: true } : {}),
   modules: L.modules.map((id) => { if (!built[id]) { missing.push(id); return null; } const { _stats, ...mod } = built[id]; return mod; }).filter(Boolean)
 }));
 

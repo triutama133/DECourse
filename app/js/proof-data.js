@@ -272,5 +272,15 @@ window.PROOF = {
   "tests": "f241ee36",
   "starter": "0fb269a7",
   "reference": "df88b9b8"
+ },
+ "mod-5-1": {
+  "arg": "workspace",
+  "requireVenv": true,
+  "needsEnv": [],
+  "command": "python3 scripts/prove.py mod-5-1 ~/bigco",
+  "argExample": "~/bigco",
+  "tests": "0f1ad0d5",
+  "starter": "6d360ab8",
+  "reference": "095d0efe"
  }
 };

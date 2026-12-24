@@ -3,6 +3,7 @@
 
     python3 scripts/test_tryit.py            # all exercises
     python3 scripts/test_tryit.py 1.6-4      # one exercise
+    python3 scripts/test_tryit.py 1.6-4:2/3  # the second of three parts of its mutants (the reference runs in every part)
 
 A checker that accepts a wrong answer is worse than no checker, so each mutant here is a realistic mistake a learner could make.
 """
@@ -181,7 +182,12 @@ def main(argv):
         if ident == "1.3-9" and not has_duckdb:
             print("1.3-9  skipped (duckdb not installed in current Python)")
             continue
+        ident, _, part = ident.partition(":")
         refdir, mutants = MUTANTS[ident]
+        k, n = map(int, part.split("/")) if part else (1, 1)
+        if not 1 <= k <= n:
+            sys.exit(f"wrong part {part}: use 1/3, 2/3 or 3/3")
+        mutants = mutants[k - 1::n]
         code, out = run_check(ident, REF / refdir)
         print(f"{ident}  reference  {'PASS' if code == 0 else 'FAIL  <-- should pass'}")
         if code != 0:
@@ -207,7 +213,7 @@ def main(argv):
                     bad += 1
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
-        for name, fname, old, new in EQUIVALENTS.get(ident, []):
+        for name, fname, old, new in EQUIVALENTS.get(ident, [])[k - 1::n]:
             tmp = Path(tempfile.mkdtemp(prefix="tryit-eq-"))
             try:
                 for f in (REF / refdir).glob("*.py"):

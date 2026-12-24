@@ -57,6 +57,7 @@ PLAN = {
     "mod-4-2": ("capstone", ["labs/mod-4-2/check.py"]),
     "mod-4-3": ("capstone", ["labs/mod-4-3/check.py"]),
     "mod-4-4": ("capstone", ["labs/mod-4-4/check.py"]),
+    "mod-5-1": ("missions", ["labs/mod-5-1/check.py"]),
 }
 
 
@@ -218,6 +219,28 @@ def check_capstone(module):
         return True, f"reference: {last[0].strip()} in {secs:.0f}s; starter fails {fails} checks"
 
 
+def check_missions(module):
+    """Mission labs: a workspace with one folder per mission. The reference passes every mission, the starter fails each one."""
+    lab = LABS / module
+    code, out, _ = run([sys.executable, str(lab / "fetch_data.py")])
+    if code != 0:
+        return False, f"the input data could not be made: {out.strip()[-200:]}"
+    check = [sys.executable, str(lab / "check.py")]
+    code, out, secs = run(check + [str(lab / "reference"), "--mission", "all"])
+    last = [l for l in out.strip().splitlines() if "passed" in l][-1:] or [out.strip()[-200:]]
+    if code != 0:
+        return False, f"REFERENCE FAILS the checker ({last[0]})"
+    folders = sorted(p.name for p in (lab / "starter").iterdir() if p.is_dir())
+    for name in folders:
+        code, out, _ = run(check + [str(lab / "starter"), "--mission", name.lstrip("m")])
+        if code == 0:
+            return False, f"STARTER ALREADY PASSES mission {name}"
+        broken = broken_in_output(out)
+        if broken:
+            return False, f"STARTER IS BROKEN in mission {name}: " + " | ".join(broken)
+    return True, f"reference: {last[0].strip()} in {secs:.0f}s; starter fails {len(folders)} of {len(folders)} missions"
+
+
 def self_test():
     """The broken-starter rules on made-up inputs, without running any lab."""
     import tempfile
@@ -262,7 +285,7 @@ def main(argv):
             failed += 1
             print(f"FAIL {module}  {'starter files':<24} STARTER DOES NOT PARSE: " + " | ".join(static[:3]), flush=True)
         for t in targets:
-            ok, msg = check_capstone(module) if kind == "capstone" else check_shell(t) if t.endswith(".sh") else check_pytest(t)
+            ok, msg = check_capstone(module) if kind == "capstone" else check_missions(module) if kind == "missions" else check_shell(t) if t.endswith(".sh") else check_pytest(t)
             failed += not ok
             print(f"{'ok  ' if ok else 'FAIL'} {module}  {Path(t).name:<24} {msg}", flush=True)
     print("\n" + ("all labs verified" if not failed else f"{failed} lab check(s) FAILED"))

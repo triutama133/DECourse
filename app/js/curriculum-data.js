@@ -15551,5 +15551,468 @@ window.CURRICULUM_DATA = [
     "idPending": false
    }
   ]
+ },
+ {
+  "levelId": "missions",
+  "levelTitle": {
+   "id": "Level 5: Misi Perusahaan Besar (Opsional)",
+   "en": "Level 5: Big Company Missions (Optional)"
+  },
+  "levelSubtitle": {
+   "id": "KopiKu tumbuh menjadi 500 toko. Kerjakan masalah yang baru muncul di perusahaan besar, satu misi setiap kali, gratis di komputer Anda sendiri.",
+   "en": "KopiKu grows to 500 stores. Work on the problems that only appear in a large company, one mission at a time, free on your own computer."
+  },
+  "badge": {
+   "id": "Opsional",
+   "en": "Optional"
+  },
+  "badgeColor": "amber",
+  "optional": true,
+  "modules": [
+   {
+    "id": "mod-5-1",
+    "number": "5.1",
+    "title": {
+     "id": "Misi Perusahaan Besar: KopiKu Tumbuh Menjadi 500 Toko",
+     "en": "Big Company Missions: KopiKu Grows to 500 Stores"
+    },
+    "duration": {
+     "id": "satu atau dua malam per misi",
+     "en": "one or two evenings per mission"
+    },
+    "summary": {
+     "id": "Misi opsional untuk dikerjakan setelah capstone. KopiKu kini punya 500 toko dan beberapa tim data, dan masalah jenis baru muncul: uji coba yang tidak boleh menyentuh laporan asli, dan misi lain yang akan menyusul. Anda mendapat aturan dan pemeriksa; solusinya Anda tulis di komputer sendiri, gratis.",
+     "en": "Optional missions for after the capstones. KopiKu now has 500 stores and several data teams, and new kinds of problems appear: a test that must never touch real reports, and more missions to come. You get the rules and a checker; you write the solution on your own computer, for free."
+    },
+    "whyTutorialsLie": {
+     "id": "Proyek kecil mengajari Anda membuat pipeline berjalan. Di perusahaan besar, sebagian besar pipeline sudah berjalan. Yang sulit adalah mengubahnya tanpa merusak pekerjaan orang lain. Pewawancara menanyakan hal ini, dan tidak banyak kursus pemula yang memberi kesempatan melatihnya.",
+     "en": "Small projects teach you to make a pipeline work. In a large company most pipelines already work. The hard part is changing them without breaking the work of other people. Interviewers ask about exactly this, and few beginner courses let you practise it."
+    },
+    "outcomes": [
+     {
+      "id": "Menjalankan satu pipeline di dua environment, dev dan produksi, dengan semua perbedaan di file config",
+      "en": "Run one pipeline in two environments, dev and production, with all differences in a config file"
+     },
+     {
+      "id": "Menahan proses di produksi sampai kode dan config yang persis sama lulus di dev",
+      "en": "Block a production run until exactly the same code and config have passed in dev"
+     },
+     {
+      "id": "Menjelaskan kepada pewawancara bagaimana perubahan berjalan dari laptop Anda ke produksi, dan apa yang menghentikan perubahan yang buruk",
+      "en": "Explain to an interviewer how a change travels from your laptop to production, and what stops a bad one"
+     }
+    ],
+    "prerequisites": {
+     "id": "Selesaikan minimal satu capstone dulu (4.1 paling cocok). Anda perlu Modul 0.1 (virtual environment), 1.2 (idempotensi, opsi command line), 2.1 (DuckDB), dan 2.5 (quality gate). Semuanya berjalan di komputer Anda sendiri. Anda tidak perlu akun cloud dan tidak ada biaya.",
+     "en": "Finish at least one capstone first (4.1 is the best match). You need Module 0.1 (virtual environment), 1.2 (idempotency, command-line options), 2.1 (DuckDB) and 2.5 (quality gates). Everything runs on your own computer. No cloud account is needed and nothing costs money."
+    },
+    "lessons": [
+     {
+      "title": {
+       "id": "Cara kerja misi",
+       "en": "How the missions work"
+      },
+      "body": {
+       "id": "> **Singkatnya:** setiap misi adalah satu masalah dari perusahaan besar. Anda mendapat aturan, file awal, dan pemeriksa. Solusinya Anda tulis sendiri.\n\nKopiKu mulai dari satu toko. Sekarang tokonya **500**. Ada tim data, tim keuangan, dan tim pemasaran, dan semuanya membaca tabel yang sama. Kalau ada yang rusak, itu bukan lagi masalah Anda sendiri.\n\nMisi ini **opsional**. Kursus utama sudah lengkap tanpanya. Setiap misi berdiri sendiri, jadi Anda boleh berhenti setelah misi mana pun.\n\nSiapkan sekali saja, dari folder kursus:\n\n```bash\ncd ~/projects/DECourse && source venv/bin/activate\npip install -r labs/mod-5-1/requirements.txt\npython3 labs/mod-5-1/fetch_data.py          # membuat data penjualan tiga hari untuk 500 toko\nmkdir -p ~/bigco && cp -r labs/mod-5-1/starter/m1 ~/bigco/\npython3 labs/mod-5-1/check.py ~/bigco --mission 1\n```\n\nPerintah terakhir menjalankan pemeriksa pada file awal yang belum diubah. Hasilnya harus gagal: Anda belum menulis apa pun. Anda akan melihat tiga baris `FAIL` dan `Summary: 1 passed, 3 failed`.\n\nPemeriksa menyalin file Anda ke folder terpisah, menjalankannya di sana, lalu membandingkan hasilnya dengan angka yang ia hitung sendiri. File Anda tidak pernah diubah. Kalau Anda buntu lebih dari 30 menit, minta petunjuk dengan `--hint 1`, lalu 2, lalu 3.\n\n:::ask Pemeriksa mencetak FAIL pada file awal yang belum diubah. Apa artinya?\n@options\nada yang kurang di komputer Anda, jadi instal ulang Python\n* tidak ada yang salah: Anda belum menulis solusinya\npemeriksanya rusak dan misi ini sebaiknya dilewati\n@why\nHasil merah sebelum mulai itu wajar, dan berguna: ia membuktikan bahwa pemeriksa bisa gagal. Kalau sekarang sudah hijau, hasil hijau nanti tidak berarti apa-apa.\n:::",
+       "en": "> **In short:** each mission is one problem from a large company. You get rules, a starter file and a checker. You write the solution yourself.\n\nKopiKu started with one shop. Now it has **500 stores**. There is a data team, a finance team and a marketing team, and they all read the same tables. When something breaks, it is no longer only your problem.\n\nThe missions are **optional**. The main course is complete without them. They stand on their own, so you can stop after any of them.\n\nSet up once, from the course folder:\n\n```bash\ncd ~/projects/DECourse && source venv/bin/activate\npip install -r labs/mod-5-1/requirements.txt\npython3 labs/mod-5-1/fetch_data.py          # makes three days of sales for 500 stores\nmkdir -p ~/bigco && cp -r labs/mod-5-1/starter/m1 ~/bigco/\npython3 labs/mod-5-1/check.py ~/bigco --mission 1\n```\n\nThe last command runs the checker on the untouched starter. It must fail: you have not written anything yet. You should see three `FAIL` lines and `Summary: 1 passed, 3 failed`.\n\nThe checker copies your files to a private folder, runs them there, and compares the result with numbers it counts by itself. It never changes your files. If you are stuck for more than 30 minutes, ask for a hint with `--hint 1`, then 2, then 3.\n\n:::ask The checker prints FAIL on the untouched starter. What does that mean?\n@options\nyour computer is missing something, so reinstall Python\n* nothing is wrong: you have not written the solution yet\nthe checker is broken and you should skip the mission\n@why\nA red result before you start is normal, and useful: it proves that the checker can fail. If it were green now, a green result later would mean nothing.\n:::"
+      },
+      "optional": true
+     },
+     {
+      "title": {
+       "id": "Misi 1: tempat yang aman untuk salah",
+       "en": "Mission 1: a safe place to make mistakes"
+      },
+      "body": {
+       "id": "> **Singkatnya:** Anda menjalankan pipeline yang sama di dua tempat. **Dev** kecil dan aman. **Produksi** (prod) berisi laporan asli. Perubahan boleh masuk ke prod hanya setelah lulus di dev.\n\n### Ceritanya\nHari Senin seorang rekan mencoba perubahan kecil di pipeline penjualan. Database-nya cuma satu, jadi uji coba itu menulis ke database asli. Pukul sembilan tim keuangan membuka laporannya: setengah pendapatan hilang. Rekan itu tidak melakukan hal yang aneh. Perusahaannya memang **tidak punya tempat yang aman untuk salah**.\n\n### Tiga gagasan\n**1. Satu kode, dua environment.** **Environment** adalah tempat lengkap untuk menjalankan sesuatu: database sendiri, pengaturan sendiri. Anda tidak menulis \"versi dev\" dan \"versi prod\" dari kodenya. Kalau begitu, Anda menguji satu program lalu menjalankan program yang lain. Anda menulis **satu** program dan memberi tahu ia harus berjalan di mana:\n\n```bash\npython pipeline.py --env dev  --input sales_2026-03-01.csv --home HOME\npython pipeline.py --env prod --input sales_2026-03-01.csv --home HOME\n```\n\n**2. Perbedaannya tinggal di file config.** Di dalam kode tidak ada path database. Kode membaca `config.json` dan mengambil bagian untuk environment-nya:\n\n```json\n{\n  \"dev\":  {\"database\": \"dev/sales.duckdb\",  \"max_store_id\": 50,   \"max_reject_rate\": 0.02},\n  \"prod\": {\"database\": \"prod/sales.duckdb\", \"max_store_id\": null, \"max_reject_rate\": 0.02}\n}\n```\n\nDev bekerja dengan 50 toko, bukan 500, sehingga uji coba cepat dan murah. `null` berarti \"tanpa batas\".\n\n**3. Tiket membuka pintu ke prod.** Setelah proses dev berhasil, pipeline menulis **tiket rilis**. Tiket itu berisi **sidik jari** (fingerprint) dari kode dan config yang lulus: sebuah SHA-256, yang Anda kenal dari hash di Modul 1.4. Kalau Anda mengubah satu huruf saja di salah satu file, sidik jarinya berubah, tiket lama tidak cocok lagi, dan prod tetap tertutup sampai dev lulus lagi.\n\n:::ask Mengapa --env tidak punya nilai bawaan, misalnya dev kalau tidak diisi?\n@options\nkarena argparse tidak bisa memberi nilai bawaan pada opsi\n* karena Anda harus selalu menyebut tempat mana yang dimaksud\nkarena nilai bawaan membuat pipeline jauh lebih lambat\n@why\nDengan nilai bawaan, opsi yang terlupa akan memilih sendiri secara diam-diam. Kalau bawaannya prod, uji coba mengenai laporan asli. Kalau bawaannya dev, proses malam menulis ke tempat yang salah dan tidak ada yang sadar. Error lebih baik daripada tebakan.\n:::\n\n:::drill python Pilih pengaturannya\nTulis `settings_for(config, env)`. Fungsi ini mengembalikan pengaturan `env` dari dictionary `config`. Kalau `env` tidak ada di `config` (juga kalau nilainya `None`), ia memunculkan `ValueError`: jangan pernah menebak.\n@starter\n# tulis fungsi Anda di bawah baris ini\n\n@check\ndefines(\"settings_for\") ## Definisikan settings_for(config, env).\nsettings_for({\"dev\": {\"db\": \"a\"}, \"prod\": {\"db\": \"b\"}}, \"prod\") == {\"db\": \"b\"} ## Pengaturan prod.\nsettings_for({\"dev\": {\"db\": \"a\"}, \"prod\": {\"db\": \"b\"}}, \"dev\") == {\"db\": \"a\"} ## Pengaturan dev.\nraises_error(ValueError, settings_for, {\"dev\": {}}, \"production\") == True ## Nama yang tidak dikenal adalah error.\nraises_error(ValueError, settings_for, {\"dev\": {}}, None) == True ## Nama yang kosong juga error.\n@hint\n`if env not in config:` juga berlaku untuk `None`. Lalu `raise ValueError(...)`.\n@solution\ndef settings_for(config, env):\n    if env not in config:\n        raise ValueError(f\"unknown environment: {env}\")\n    return config[env]\n:::\n\n:::drill python Bolehkah proses ini mulai?\nTulis `may_run(env, fingerprint, tickets)`. `tickets` adalah list sidik jari yang sudah lulus di dev. Dev selalu boleh berjalan. Prod hanya boleh berjalan kalau sidik jarinya ada di list. Kembalikan `True` atau `False`.\n@starter\n# tulis fungsi Anda di bawah baris ini\n\n@check\ndefines(\"may_run\") ## Definisikan may_run(env, fingerprint, tickets).\nmay_run(\"dev\", \"aa11\", []) == True ## Dev selalu terbuka.\nmay_run(\"prod\", \"aa11\", []) == False ## Belum ada yang lulus.\nmay_run(\"prod\", \"aa11\", [\"aa11\"]) == True ## Persis kode ini sudah lulus.\nmay_run(\"prod\", \"bb22\", [\"aa11\"]) == False ## Kodenya diubah setelah diuji.\n@hint\nDua kasus dengan `or`: environment-nya dev, atau sidik jarinya ada di list.\n@solution\ndef may_run(env, fingerprint, tickets):\n    return env == \"dev\" or fingerprint in tickets\n:::\n\n:::talk Perubahannya cuma satu baris\n@teacher Versi baru Anda lulus di dev pagi ini, jadi tiketnya ada. Tepat sebelum menjalankan prod, Anda melihat salah ketik di pesan log dan memperbaikinya. Satu kata, di satu baris.\n@ask Anda menjalankan prod. Apa yang seharusnya terjadi?\n@choice Berjalan, karena pesan log tidak bisa mengubah angka | Untuk perubahan ini Anda mungkin benar. Tetapi siapa yang menentukan perubahan mana yang terlalu kecil untuk diuji? Banyak insiden malam berawal dari \"cuma satu baris\". Coba lagi.\n@choice * Ditolak, karena persis kode ini belum pernah lulus di dev | Ya. Sidik jarinya berbeda, jadi tiketnya tidak cocok. Anda menjalankan dev lagi, hanya beberapa detik, dan prod terbuka.\n@choice Berjalan, tetapi mencetak peringatan soal file yang berubah | Pukul tiga pagi tidak ada yang membaca peringatan. Aturan yang hanya memperingatkan bukanlah gerbang. Coba lagi.\n@teacher Gerbang ini tidak menilai perubahan Anda. Ia mengajukan satu pertanyaan sederhana: apakah persis ini yang lulus? Karena itu ia juga adil: berlaku sama untuk rekan yang paling baru dan yang paling senior.\n:::\n\n### Enam aturan\nAturan ini juga ada di bagian atas file awal. Pemeriksa menguji setiap aturan.\n\n1. `--env` wajib diisi: `dev` atau `prod`. Kosong atau tidak dikenal: exit code `2`, dan tidak ada yang ditulis.\n2. Semua perbedaan di antara keduanya berasal dari `config.json`. Tidak ada path dan tidak ada batas toko di dalam kode.\n3. Tabelnya `daily_store_sales(store_id, sale_date, orders, revenue_idr)`. Menjalankan satu hari dua kali menghasilkan baris yang sama.\n4. Sebuah penjualan ditolak kalau `total_idr` bukan bilangan bulat di atas 0. Kalau yang ditolak lebih dari `max_reject_rate`: exit code `3`, dan database tidak disentuh.\n5. Setelah proses dev berhasil, tulis `HOME/releases/<fingerprint>.json`.\n6. Prod tanpa tiket untuk sidik jarinya sendiri: exit code `4`, dan prod tidak disentuh.\n\nPerhatikan urutannya. Aturan 1, 6, dan 4 adalah alasan untuk **berhenti**. Semuanya diperiksa sebelum penulisan pertama. \"Tolak dulu, tulis terakhir\" adalah kebiasaan baik untuk setiap pipeline.\n\n> 💡 **Jeda latihan:** tulis aturan 1 dan aturan 2 sekarang, lalu jalankan `python3 labs/mod-5-1/check.py ~/bigco --mission 1`. Empat baris pertama seharusnya `PASS`. Lalu lanjutkan dengan aturan 6, 4, 3, dan 5.\n\n### Cara perusahaan besar melakukannya\nGagasannya sama, alatnya lebih besar. Kode disimpan di Git. Sebuah pull request memulai pengujian otomatis (**CI**, Modul 1.2). Setelah ditinjau, sebuah alat membuat rilisnya dan memasangnya di environment bernama **staging**, yaitu salinan prod, lalu di prod. Itulah **CD**, continuous delivery. Tiket Anda berperan sebagai tanda centang hijau, dan sidik jari Anda berperan sebagai ID commit Git.\n\nAda satu perbedaan penting: di perusahaan sungguhan, seseorang sama sekali tidak bisa menulis ke prod dengan login pribadi. Hanya alat deployment yang bisa. Di misi ini seseorang bisa menulis tiket palsu dengan tangan. Gerbang ini melindungi dari kesalahan, bukan dari orang yang sengaja curang.\n\n**Yang kini bisa Anda katakan saat wawancara:** \"Saya menjalankan satu pipeline di dev dan prod dengan semua perbedaan di config. Proses prod ditolak kecuali sidik jari dari persis kode dan config itu sudah lulus di dev, dan saya menguji bahwa perubahan config menutup gerbangnya lagi.\"",
+       "en": "> **In short:** you run the same pipeline in two places. **Dev** is small and safe. **Production** (prod) has the real reports. A change may enter prod only after it has passed in dev.\n\n### The story\nOn Monday a colleague tests a small change in the sales pipeline. There is only one database, so the test writes into the real one. At nine o'clock the finance team opens its report: half of the revenue is missing. The colleague did nothing strange. The company simply had **no safe place to make mistakes**.\n\n### Three ideas\n**1. One code, two environments.** An **environment** is a complete place to run in: its own database, its own settings. You do not write a \"dev version\" and a \"prod version\" of the code. Then you would test one program and run another. You write **one** program and tell it where to run:\n\n```bash\npython pipeline.py --env dev  --input sales_2026-03-01.csv --home HOME\npython pipeline.py --env prod --input sales_2026-03-01.csv --home HOME\n```\n\n**2. The differences live in a config file.** The code contains no database path. It reads `config.json` and takes the part for its environment:\n\n```json\n{\n  \"dev\":  {\"database\": \"dev/sales.duckdb\",  \"max_store_id\": 50,   \"max_reject_rate\": 0.02},\n  \"prod\": {\"database\": \"prod/sales.duckdb\", \"max_store_id\": null, \"max_reject_rate\": 0.02}\n}\n```\n\nDev works on 50 stores and not on 500, so a test is fast and cheap. `null` means \"no limit\".\n\n**3. A ticket opens the door to prod.** After a good dev run, the pipeline writes a **release ticket**. The ticket has the **fingerprint** of the code and config that passed: a SHA-256, which you know from the hashes in Module 1.4. If you change one letter in either file, the fingerprint changes, the old ticket no longer fits, and prod stays closed until dev has passed again.\n\n:::ask Why is there no default for --env, for example dev when nothing is given?\n@options\nbecause argparse cannot give a default to an option\n* because you should always say which place you mean\nbecause a default makes the pipeline much slower\n@why\nWith a default, a forgotten option silently chooses for you. If the default is prod, a test hits the real reports. If it is dev, the nightly job writes to the wrong place and nobody notices. An error is better than a guess.\n:::\n\n:::drill python Choose the settings\nWrite `settings_for(config, env)`. It returns the settings of `env` from the dictionary `config`. If `env` is not in `config` (also when it is `None`), it raises a `ValueError`: never guess.\n@starter\n# write your function below this line\n\n@check\ndefines(\"settings_for\") ## Define settings_for(config, env).\nsettings_for({\"dev\": {\"db\": \"a\"}, \"prod\": {\"db\": \"b\"}}, \"prod\") == {\"db\": \"b\"} ## The settings of prod.\nsettings_for({\"dev\": {\"db\": \"a\"}, \"prod\": {\"db\": \"b\"}}, \"dev\") == {\"db\": \"a\"} ## The settings of dev.\nraises_error(ValueError, settings_for, {\"dev\": {}}, \"production\") == True ## An unknown name is an error.\nraises_error(ValueError, settings_for, {\"dev\": {}}, None) == True ## A missing name is an error too.\n@hint\n`if env not in config:` works for `None` too. Then `raise ValueError(...)`.\n@solution\ndef settings_for(config, env):\n    if env not in config:\n        raise ValueError(f\"unknown environment: {env}\")\n    return config[env]\n:::\n\n:::drill python May this run start?\nWrite `may_run(env, fingerprint, tickets)`. `tickets` is a list of the fingerprints that passed in dev. Dev may always run. Prod may run only if its fingerprint is in the list. Return `True` or `False`.\n@starter\n# write your function below this line\n\n@check\ndefines(\"may_run\") ## Define may_run(env, fingerprint, tickets).\nmay_run(\"dev\", \"aa11\", []) == True ## Dev is always open.\nmay_run(\"prod\", \"aa11\", []) == False ## Nothing has passed yet.\nmay_run(\"prod\", \"aa11\", [\"aa11\"]) == True ## Exactly this code has passed.\nmay_run(\"prod\", \"bb22\", [\"aa11\"]) == False ## The code was changed after the test.\n@hint\nTwo cases with `or`: the environment is dev, or the fingerprint is in the list.\n@solution\ndef may_run(env, fingerprint, tickets):\n    return env == \"dev\" or fingerprint in tickets\n:::\n\n:::talk The change was only one line\n@teacher Your new version passed in dev this morning, so its ticket is there. Just before you start prod, you see a spelling mistake in a log message and fix it. One word, in one line.\n@ask You start the prod run. What should happen?\n@choice It runs, because a log message cannot change the numbers | You are probably right about this change. But who decides which changes are too small to test? Many night incidents start with \"it was only one line\". Try again.\n@choice * It is refused, because this exact code has never passed in dev | Yes. The fingerprint is different, so the ticket does not fit. You run dev again, it takes a few seconds, and prod opens.\n@choice It runs, but it prints a warning about the changed file | At three in the morning nobody reads a warning. A rule that only warns is not a gate. Try again.\n@teacher The gate does not judge your change. It asks one simple question: did exactly this pass? That is also why it is fair: it is the same for the newest colleague and for the most senior one.\n:::\n\n### The six rules\nThese rules are also at the top of the starter file. The checker tests each one.\n\n1. `--env` is required: `dev` or `prod`. Missing or unknown: exit code `2`, and nothing is written.\n2. Every difference between the two comes from `config.json`. No path and no store limit in the code.\n3. The table is `daily_store_sales(store_id, sale_date, orders, revenue_idr)`. Running one day twice leaves the same rows.\n4. A sale is rejected when `total_idr` is not a whole number above 0. More than `max_reject_rate` rejected: exit code `3`, and the database is not touched.\n5. After a good dev run, write `HOME/releases/<fingerprint>.json`.\n6. Prod without the ticket of its own fingerprint: exit code `4`, and prod is not touched.\n\nLook at the order. Rules 1, 6 and 4 are reasons to **stop**. They all come before the first write. \"Refuse first, write last\" is a good habit for every pipeline.\n\n> 💡 **Practice pause:** write rule 1 and rule 2 now, then run `python3 labs/mod-5-1/check.py ~/bigco --mission 1`. The first four lines should say `PASS`. Then go on with rule 6, 4, 3 and 5.\n\n### How large companies do this\nThe idea is the same, with bigger tools. The code lives in Git. A pull request starts automatic tests (**CI**, Module 1.2). After a review, a tool builds the release and installs it in an environment called **staging**, a copy of prod, and then in prod. That is **CD**, continuous delivery. Your ticket plays the role of the green check mark, and your fingerprint plays the role of the Git commit ID.\n\nOne difference is important: in a real company, a person cannot write into prod with a personal login at all. Only the deployment tool can. In this mission a person could write a false ticket by hand. The gate protects against mistakes, not against somebody who wants to cheat.\n\n**What you can now say in an interview:** \"I ran one pipeline in dev and prod with all differences in config. A production run was refused unless a fingerprint of exactly that code and config had passed in dev, and I tested that a changed config closes the gate again.\""
+      },
+      "optional": true
+     }
+    ],
+    "parts": [],
+    "lab": {
+     "title": {
+      "id": "Lab: misi-misinya",
+      "en": "Lab: the missions"
+     },
+     "description": {
+      "id": "Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pemeriksa. Kerjakan dengan kecepatan yang Anda suka.",
+      "en": "Each mission has its own folder in your workspace `~/bigco` and its own part of the checker. Do them in any speed you like."
+     },
+     "steps": {
+      "id": "1. **Persiapan.** Jalankan lima perintah dari materi pertama. Pemeriksa harus berjalan dan gagal pada file awal.\n2. **Misi 1, config.** Buka `~/bigco/m1/config.json` dan beri dev toko 1 sampai 50. Lalu tulis aturan 1 dan 2 di `~/bigco/m1/pipeline.py`.\n3. **Misi 1, alasan untuk berhenti.** Tulis aturan 6 (tidak ada tiket, exit code 4) dan aturan 4 (terlalu banyak baris ditolak, exit code 3). Tidak boleh ada yang ditulis sebelum pemeriksaan ini.\n4. **Misi 1, pekerjaannya.** Tulis aturan 3 (hapus hari-hari yang ada di file lalu masukkan lagi, dalam satu transaksi) dan aturan 5 (tiketnya).\n5. **Coba seperti pengguna.** Jalankan dev, lalu prod, pada `labs/mod-5-1/data/sales_2026-03-01.csv` dengan `--home ~/bigco/m1/home`. Ubah satu huruf di komentar `pipeline.py` dan jalankan prod lagi: ia harus menolak.\n6. **Bukti.** Setelah `--mission all` lulus, jalankan `python3 scripts/prove.py mod-5-1 ~/bigco`.",
+      "en": "1. **Setup.** Run the five commands from the first lesson. The checker must run and fail on the starter.\n2. **Mission 1, the config.** Open `~/bigco/m1/config.json` and give dev the stores 1 to 50. Then write rules 1 and 2 in `~/bigco/m1/pipeline.py`.\n3. **Mission 1, the reasons to stop.** Write rule 6 (no ticket, exit code 4) and rule 4 (too many rejected rows, exit code 3). Nothing may be written before these checks.\n4. **Mission 1, the work.** Write rule 3 (delete the days of the file and insert them again, in one transaction) and rule 5 (the ticket).\n5. **Try it like a user.** Run dev, then prod, on `labs/mod-5-1/data/sales_2026-03-01.csv` with `--home ~/bigco/m1/home`. Change one letter in a comment of `pipeline.py` and run prod again: it must refuse.\n6. **Proof.** When `--mission all` passes, run `python3 scripts/prove.py mod-5-1 ~/bigco`."
+     },
+     "verify": {
+      "id": "```bash\npython3 labs/mod-5-1/check.py ~/bigco --mission all\npython3 scripts/prove.py mod-5-1 ~/bigco\n```",
+      "en": "```bash\npython3 labs/mod-5-1/check.py ~/bigco --mission all\npython3 scripts/prove.py mod-5-1 ~/bigco\n```"
+     },
+     "files": [
+      {
+       "path": "labs/mod-5-1/starter/m1/pipeline.py",
+       "name": "pipeline.py",
+       "kind": "starter",
+       "label": {
+        "id": "Misi 1: file kerja Anda, dengan enam aturan di bagian atas",
+        "en": "Mission 1: your working file, with the six rules at the top"
+       },
+       "code": "#!/usr/bin/env python3\n\"\"\"Mission 1: one pipeline, two environments.\n\n    python pipeline.py --env dev  --input sales_2026-03-01.csv --home HOME\n    python pipeline.py --env prod --input sales_2026-03-01.csv --home HOME\n\nThe rules (the checker tests each one):\n  1. --env is required and is dev or prod. There is no default. A missing or unknown value: exit code 2, nothing written.\n  2. Everything that differs between dev and prod comes from config.json, the file next to this one. No database path in the code.\n     \"database\" is a path inside HOME. \"max_store_id\" limits the stores (null means all stores).\n  3. The table is daily_store_sales(store_id INTEGER, sale_date DATE, orders BIGINT, revenue_idr BIGINT).\n     Running the same day twice leaves the same rows.\n  4. A sale is rejected when total_idr is not a whole number above 0. If more than max_reject_rate of the rows of this environment are\n     rejected: exit code 3, and the database is not touched.\n  5. After a good dev run, write a ticket: HOME/releases/<fingerprint>.json. The fingerprint is the SHA-256 of pipeline.py + config.json,\n     so a changed file has a different fingerprint. The ticket holds {\"fingerprint\": ..., \"tested_input\": <file name>}.\n  6. prod first looks for the ticket of its own fingerprint. No ticket: exit code 4, and prod is not touched.\n\"\"\"\nimport argparse\nimport hashlib  # noqa: F401\nimport json  # noqa: F401\nimport sys\nfrom pathlib import Path\n\nimport duckdb  # noqa: F401\n\nHERE = Path(__file__).resolve().parent\n\n\ndef fingerprint():\n    \"\"\"SHA-256 (hex text) of the bytes of pipeline.py followed by the bytes of config.json.\"\"\"\n    raise NotImplementedError(\"TODO rule 5: fingerprint\")\n\n\ndef main():\n    parser = argparse.ArgumentParser()\n    # TODO rule 1: --env must be required, with only two possible values (argparse can do both; it exits with code 2 by itself)\n    parser.add_argument(\"--env\")\n    parser.add_argument(\"--input\", required=True)\n    parser.add_argument(\"--home\", required=True)\n    args = parser.parse_args()\n\n    # TODO rule 2: read the settings of args.env from config.json\n    # TODO rule 6: prod without a ticket stops here with exit code 4\n    # TODO rule 4: count the rows and the rejected rows; too many rejected: exit code 3\n    # TODO rule 3: write daily_store_sales, safe to run twice\n    # TODO rule 5: a good dev run writes the ticket\n    print(\"not written yet: \" + str(args.env), file=sys.stderr)\n    return 1\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())"
+      },
+      {
+       "path": "labs/mod-5-1/starter/m1/config.json",
+       "name": "config.json",
+       "kind": "starter",
+       "label": {
+        "id": "Misi 1: pengaturan dev dan prod",
+        "en": "Mission 1: the settings of dev and prod"
+       },
+       "code": "{\n  \"dev\":  {\"database\": \"dev/sales.duckdb\",  \"max_store_id\": \"TODO: dev works on stores 1 to 50 only\", \"max_reject_rate\": 0.02},\n  \"prod\": {\"database\": \"prod/sales.duckdb\", \"max_store_id\": null, \"max_reject_rate\": 0.02}\n}"
+      },
+      {
+       "path": "labs/mod-5-1/check.py",
+       "name": "check.py",
+       "kind": "test",
+       "label": {
+        "id": "Pemeriksa: satu bagian per misi, tiga tingkat petunjuk",
+        "en": "The checker: one part per mission, three hint levels"
+       },
+       "code": "#!/usr/bin/env python3\n\"\"\"Checks the missions of Module 5.1 (KopiKu grows to 500 stores), one mission at a time.\n\n    python3 labs/mod-5-1/check.py ~/bigco --mission 1            # check mission 1\n    python3 labs/mod-5-1/check.py ~/bigco --mission 1 --hint 1   # a hint (1, 2, 3: the higher, the closer to the answer)\n    python3 labs/mod-5-1/check.py ~/bigco --mission all          # every mission (this is what the proof code runs)\n\n~/bigco is YOUR workspace. Mission 1 lives in ~/bigco/m1, mission 2 in ~/bigco/m2, and so on. The checker never changes your files: it copies\na mission into a private folder, runs it there on data it prepares, and compares the results with answers it computes by itself.\n\"\"\"\nimport argparse\nimport importlib\nimport shutil\nimport sys\nimport tempfile\nfrom pathlib import Path\n\nLAB = Path(__file__).resolve().parent\nsys.path.insert(0, str(LAB))\nMISSIONS = {1: \"check_m1\"}\n\npassed = failed = 0\n\n\ndef check(name, ok, hint=\"\"):\n    \"\"\"Print PASS or FAIL for one requirement.\"\"\"\n    global passed, failed\n    if ok:\n        passed += 1\n        print(f\"PASS  {name}\")\n    else:\n        failed += 1\n        print(f\"FAIL  {name}\" + (f\"\\n      hint: {hint}\" if hint else \"\"))\n    return bool(ok)\n\n\ndef main():\n    ap = argparse.ArgumentParser(description=\"Checker for the missions of Module 5.1\")\n    ap.add_argument(\"workspace\", help=\"your workspace folder, for example ~/bigco\")\n    ap.add_argument(\"--mission\", required=True, choices=[*map(str, MISSIONS), \"all\"])\n    ap.add_argument(\"--hint\", type=int, choices=[1, 2, 3])\n    args = ap.parse_args()\n    numbers = list(MISSIONS) if args.mission == \"all\" else [int(args.mission)]\n\n    if args.hint:\n        for n in numbers:\n            print(f\"[mission {n}, hint {args.hint}] {importlib.import_module(MISSIONS[n]).HINTS[args.hint - 1]}\")\n        return 0\n    try:\n        import duckdb  # noqa: F401\n    except ImportError:\n        print(\"DuckDB is missing. Activate your virtual environment and run:  pip install -r labs/mod-5-1/requirements.txt\")\n        return 1\n    if not list((LAB / \"data\").glob(\"sales_*.csv\")):\n        print(\"The data is missing. Run:  python3 labs/mod-5-1/fetch_data.py\")\n        return 1\n\n    ws = Path(args.workspace).expanduser().resolve()\n    for n in numbers:\n        module = importlib.import_module(MISSIONS[n])\n        print(f\"\\n== Mission {n}: {module.TITLE}\")\n        missing = [f for f in module.FILES if not (ws / f\"m{n}\" / f).is_file()]\n        if not check(f\"your files are in {ws / f'm{n}'}\", not missing,\n                     f\"missing: {', '.join(missing)}. Copy labs/mod-5-1/starter/m{n} into your workspace first\"):\n            continue\n        tmp = Path(tempfile.mkdtemp(prefix=f\"kopiku_m{n}_\"))\n        try:\n            code = tmp / \"code\"\n            code.mkdir()\n            for f in module.FILES:\n                shutil.copy(ws / f\"m{n}\" / f, code / f)\n            module.run(check, code, tmp, LAB / \"data\")\n        finally:\n            shutil.rmtree(tmp, ignore_errors=True)\n    print(f\"\\nSummary: {passed} passed, {failed} failed\")\n    return 1 if failed else 0\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())"
+      },
+      {
+       "path": "labs/mod-5-1/check_m1.py",
+       "name": "check_m1.py",
+       "kind": "test",
+       "label": {
+        "id": "Pemeriksaan untuk misi 1",
+        "en": "The checks of mission 1"
+       },
+       "code": "\"\"\"The checks of mission 1 (separate dev and production). Run them with check.py --mission 1.\"\"\"\nimport csv\nimport hashlib\nimport json\nimport subprocess\nimport sys\n\nTITLE = \"separate dev and production\"\nFILES = [\"pipeline.py\", \"config.json\"]\nHINTS = [\n    \"Work from rule 1 to rule 6 and run the checker after each rule. Refuse first, write last: every reason to stop comes before the database is opened.\",\n    \"argparse does rule 1 for you: required=True and choices=['dev', 'prod']. For rule 2, load config.json with json.loads and take settings[args.env]; \"\n    \"Path(__file__).resolve().parent is the folder of your code. For rule 3, delete the days of this file and insert them again in one transaction.\",\n    \"Order inside main(): read the settings; if prod and the ticket file is missing, return 4; load the CSV into a table of text columns (read_csv with all_varchar = true) in an in-memory DuckDB and convert from that table; keep only \"\n    \"the allowed stores; count rows and rows whose TRY_CAST(total_idr AS BIGINT) is NULL or <= 0; above the limit return 3; group by store and day; \"\n    \"BEGIN, DELETE the days, INSERT, COMMIT; and only then, in dev, write the ticket.\",\n]\n\n\ndef is_good(total):\n    return total.isdigit() and int(total) > 0\n\n\ndef expected(path, max_store=None):\n    \"\"\"An independent count: {(store, day): (orders, revenue)}.\"\"\"\n    want = {}\n    with open(path, newline=\"\", encoding=\"utf-8\") as f:\n        for r in csv.DictReader(f):\n            if is_good(r[\"total_idr\"]) and (max_store is None or int(r[\"store_id\"]) <= max_store):\n                key = (int(r[\"store_id\"]), r[\"sold_at\"][:10])\n                n, s = want.get(key, (0, 0))\n                want[key] = (n + 1, s + int(r[\"total_idr\"]))\n    return want\n\n\ndef table(database):\n    \"\"\"What the learner's database holds, as {(store, day): (orders, revenue)}; None if there is no such table; 'duplicates' if a key is there twice.\"\"\"\n    import duckdb\n    if not database.is_file():\n        return None\n    con = duckdb.connect(str(database), read_only=True)\n    try:\n        rows = con.execute(\"SELECT store_id, CAST(sale_date AS VARCHAR), orders, revenue_idr FROM daily_store_sales\").fetchall()\n    except duckdb.Error:\n        return None\n    finally:\n        con.close()\n    out = {(s, d[:10]): (n, int(r)) for s, d, n, r in rows}\n    return out if len(out) == len(rows) else \"duplicates\"\n\n\ndef tree(folder):\n    \"\"\"A fingerprint of every file below a folder, to prove that nothing changed.\"\"\"\n    return {str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.rglob(\"*\")) if p.is_file()} if folder.exists() else {}\n\n\ndef run(check, code, tmp, data):\n    day1, day2 = data / \"sales_2026-03-01.csv\", data / \"sales_2026-03-02.csv\"\n    home = tmp / \"home\"\n    home.mkdir()\n\n    def pipe(env, source, where=home):\n        args = [sys.executable, str(code / \"pipeline.py\"), \"--input\", str(source), \"--home\", str(where)] + ([\"--env\", env] if env else [])\n        p = subprocess.run(args, capture_output=True, text=True, timeout=120, cwd=tmp)\n        return p.returncode, (p.stderr or p.stdout).strip()[-250:]\n\n    # rule 1: no default environment\n    rc, _ = pipe(None, day1)\n    check(\"rule 1: without --env it stops with exit code 2 and writes nothing\", rc == 2 and not tree(home), f\"exit code {rc}. A default is dangerous: one day somebody forgets --env\")\n    rc, _ = pipe(\"production\", day1)\n    check(\"rule 1: an unknown environment stops with exit code 2 and writes nothing\", rc == 2 and not tree(home), f\"exit code {rc}\")\n\n    try:\n        config = json.loads((code / \"config.json\").read_text(encoding=\"utf-8\"))\n        ok = isinstance(config[\"dev\"][\"max_store_id\"], int) and config[\"prod\"][\"max_store_id\"] is None and config[\"dev\"][\"database\"] != config[\"prod\"][\"database\"]\n    except (ValueError, KeyError, TypeError):\n        ok = False\n    if not check(\"rule 2: config.json has a small dev (stores 1 to 50) and a full prod, with different databases\", ok and config[\"dev\"][\"max_store_id\"] == 50,\n                 \"dev needs \\\"max_store_id\\\": 50, prod needs null\"):\n        return\n    dev_db, prod_db = home / config[\"dev\"][\"database\"], home / config[\"prod\"][\"database\"]\n\n    # rule 6 before anything was tested\n    rc, _ = pipe(\"prod\", day1)\n    check(\"rule 6: prod is refused (exit code 4) while nothing has passed in dev, and nothing is written\", rc == 4 and not tree(home), f\"exit code {rc}\")\n\n    # rule 3 and 5: dev\n    rc, err = pipe(\"dev\", day1)\n    if not check(\"a dev run works\", rc == 0, f\"exit code {rc}: {err}\"):\n        return\n    check(\"rule 3: dev holds the right orders and revenue, for stores 1 to 50 only\", table(dev_db) == expected(day1, 50), \"compare one store by hand; rejected rows do not count\")\n    check(\"the dev run did not create or touch prod\", not prod_db.exists(), f\"{config['prod']['database']} exists after a dev run\")\n    want_fp = hashlib.sha256((code / \"pipeline.py\").read_bytes() + (code / \"config.json\").read_bytes()).hexdigest()\n    ticket = home / \"releases\" / f\"{want_fp}.json\"\n    try:\n        body = json.loads(ticket.read_text(encoding=\"utf-8\"))\n    except (OSError, ValueError):\n        body = {}\n    if not check(\"rule 5: the good dev run wrote releases/<fingerprint>.json with fingerprint and tested_input\",\n                 body.get(\"fingerprint\") == want_fp and body.get(\"tested_input\") == day1.name, \"the fingerprint is the SHA-256 of the bytes of pipeline.py followed by config.json\"):\n        return\n\n    # prod with the ticket\n    dev_before = tree(dev_db.parent)\n    rc, err = pipe(\"prod\", day1)\n    check(\"rule 6: with the ticket, prod runs\", rc == 0, f\"exit code {rc}: {err}\")\n    check(\"rule 3: prod holds the right orders and revenue for all 500 stores\", table(prod_db) == expected(day1), \"prod has no store limit (null)\")\n    check(\"the prod run did not touch dev\", tree(dev_db.parent) == dev_before, \"a run changes only its own environment\")\n    pipe(\"prod\", day2)\n    pipe(\"prod\", day1)\n    check(\"rule 3: a second day is added and a repeated day changes nothing\", table(prod_db) == {**expected(day1), **expected(day2)},\n          \"delete the days of this file and insert them again, in one transaction; do not touch other days\")\n\n    # rule 4: a broken delivery. In prod it would be 5% bad; the bad rows are in stores above 50, so dev does not see them\n    bad = tmp / \"sales_broken.csv\"\n    lines = day1.read_text(encoding=\"utf-8\").splitlines()\n    for i in range(1, len(lines)):\n        part = lines[i].split(\",\")\n        if int(part[1]) > 50 and i % 18 == 0:\n            lines[i] = \",\".join(part[:3] + [\"oops\"])\n    bad.write_text(\"\\n\".join(lines) + \"\\n\", encoding=\"utf-8\")\n    before = tree(prod_db.parent)\n    rc, _ = pipe(\"prod\", bad)\n    check(\"rule 4: prod refuses a delivery with too many bad rows (exit code 3) and stays exactly as it was\", rc == 3 and tree(prod_db.parent) == before,\n          f\"exit code {rc}. Count the rejected rows before you open the database\")\n    for i in range(1, len(lines)):\n        part = lines[i].split(\",\")\n        if int(part[1]) <= 50 and i % 18 == 0:\n            lines[i] = \",\".join(part[:3] + [\"-5000\"])\n    bad.write_text(\"\\n\".join(lines) + \"\\n\", encoding=\"utf-8\")\n    fresh = tmp / \"home2\"\n    fresh.mkdir()\n    rc, _ = pipe(\"dev\", bad, fresh)\n    rc2, _ = pipe(\"prod\", day1, fresh)\n    check(\"rule 5: a refused dev run (exit code 3) writes no ticket, so prod stays closed (exit code 4)\", rc == 3 and rc2 == 4, f\"dev {rc}, prod {rc2}\")\n\n    # rule 6: any change needs a new dev run; first the config, then the code\n    settings = json.loads((code / \"config.json\").read_text(encoding=\"utf-8\"))\n    settings[\"prod\"][\"database\"] = \"prod/sales_v2.duckdb\"\n    settings[\"prod\"][\"max_store_id\"] = 400     # 100 stores are not open yet\n    settings[\"dev\"][\"max_store_id\"] = 20\n    (code / \"config.json\").write_text(json.dumps(settings, indent=2), encoding=\"utf-8\")\n    rc, _ = pipe(\"prod\", day1)\n    check(\"rule 6: after a change in config.json, prod is refused until dev has passed again\", rc == 4, f\"exit code {rc}. The fingerprint must cover config.json\")\n    pipe(\"dev\", day2)\n    rc, _ = pipe(\"prod\", day2)\n    dev_table = table(dev_db)\n    check(\"rule 2: the new settings are followed: new prod database, prod on stores 1 to 400, dev on 1 to 20\",\n          rc == 0 and table(home / \"prod/sales_v2.duckdb\") == expected(day2, 400) and isinstance(dev_table, dict)\n          and {k: v for k, v in dev_table.items() if k[1] == \"2026-03-02\"} == expected(day2, 20),\n          \"the code must not know any path or limit by heart: read both from config.json\")\n    with open(code / \"pipeline.py\", \"a\", encoding=\"utf-8\") as f:\n        f.write(\"\\n# one more line\\n\")\n    rc, _ = pipe(\"prod\", day1)\n    check(\"rule 6: after a change in pipeline.py, prod is refused until dev has passed again\", rc == 4, f\"exit code {rc}\")"
+      },
+      {
+       "path": "labs/mod-5-1/fetch_data.py",
+       "name": "fetch_data.py",
+       "kind": "config",
+       "label": {
+        "id": "Membuat data penjualan tiga hari untuk 500 toko dan memeriksa hash-nya",
+        "en": "Makes three days of sales for 500 stores and verifies their hash"
+       },
+       "code": "#!/usr/bin/env python3\n\"\"\"Generate (and verify) the data of the KopiKu missions in labs/mod-5-1/data/.\n\n    python3 labs/mod-5-1/fetch_data.py\n\nThe data is SYNTHETIC: a generator with a fixed random seed plays three days of sales in 500 stores. A SHA-256 of all files is checked, so\nevery learner and the automated tests work on identical bytes. Standard library only.\n\"\"\"\nimport hashlib\nimport random\nimport sys\nfrom datetime import date, datetime, timedelta\nfrom pathlib import Path\n\nDATA = Path(__file__).resolve().parent / \"data\"\nEXPECTED_SHA256 = \"460f92562a434ee3cf55bf1833fe31c766c5bf0094a193fb4e605153c29274d8\"\nFIRST_DAY = date(2026, 3, 1)\nDAYS = 3\nSTORES = 500\n\n\ndef generate():\n    \"\"\"{file name: text}. One file per day; about one row in 250 has a total that nobody can use.\"\"\"\n    rng = random.Random(500)\n    out = {}\n    sale_id = 1\n    for d in range(DAYS):\n        day = FIRST_DAY + timedelta(days=d)\n        lines = [\"sale_id,store_id,sold_at,total_idr\"]\n        for store in range(1, STORES + 1):\n            for _ in range(rng.randint(20, 60)):\n                at = datetime(day.year, day.month, day.day, 7) + timedelta(seconds=rng.randrange(14 * 3600))\n                total = str(rng.randrange(18, 240) * 1000)\n                if rng.random() < 0.004:\n                    total = rng.choice([\"\", \"-15000\", \"n/a\"])\n                lines.append(f\"{sale_id},{store},{at.isoformat()},{total}\")\n                sale_id += 1\n        out[f\"sales_{day}.csv\"] = \"\\n\".join(lines) + \"\\n\"\n    return out\n\n\ndef main():\n    files = generate()\n    sha = hashlib.sha256(\"\".join(name + \"\\n\" + files[name] for name in sorted(files)).encode()).hexdigest()\n    if sha != EXPECTED_SHA256:\n        print(f\"The generated data differs from the expected data ({sha[:12]}...). Nothing was written.\", file=sys.stderr)\n        return 1\n    DATA.mkdir(parents=True, exist_ok=True)\n    for name, text in files.items():\n        (DATA / name).write_text(text, encoding=\"utf-8\", newline=\"\\n\")\n        print(f\"ok  {name}  {text.count(chr(10)) - 1} sales\")\n    print(f\"wrote {len(files)} files into {DATA}\")\n    return 0\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())"
+      },
+      {
+       "path": "labs/mod-5-1/requirements.txt",
+       "name": "requirements.txt",
+       "kind": "config",
+       "label": {
+        "id": "DuckDB",
+        "en": "DuckDB"
+       },
+       "code": "duckdb>=1.0,<3"
+      }
+     ],
+     "deliverables": [
+      {
+       "id": "`python3 labs/mod-5-1/check.py ~/bigco --mission all` lulus di komputer Anda sendiri",
+       "en": "`python3 labs/mod-5-1/check.py ~/bigco --mission all` passes on your own computer"
+      },
+      {
+       "id": "Anda bisa menjelaskan mengapa dev dan prod menjalankan kode yang sama, dan di mana perbedaannya disimpan",
+       "en": "You can explain why dev and prod run the same code, and where their differences live"
+      },
+      {
+       "id": "Anda bisa menjelaskan apa saja yang dicakup sidik jari, dan mengapa perubahan config juga harus menutup gerbang",
+       "en": "You can explain what the fingerprint covers, and why a changed config must close the gate too"
+      }
+     ]
+    },
+    "chaosLab": {
+     "title": {
+      "id": "Uji coba yang mengosongkan tabel asli",
+      "en": "The test that emptied the real table"
+     },
+     "scenario": {
+      "id": "Sebuah jaringan dengan ratusan toko punya satu tabel penjualan. Semua laporan membacanya. Seorang engineer ingin mencoba cara memuat data yang lebih cepat. Skripnya mulai dengan menghapus seluruh isi tabel, karena \"sebentar lagi saya muat ulang\". Pengaturan koneksi di laptopnya sama dengan di produksi: database-nya cuma satu, dan semua orang memakai login yang sama.\n\nPenghapusannya berhasil. Pemuatannya berhenti di tengah jalan karena error. Saat itu pukul 8.55. Pukul 9.00 para manajer toko membuka laporan dan hampir tidak melihat apa-apa.",
+      "en": "A chain with hundreds of stores has one sales table. All reports read it. An engineer wants to try a faster way to load it. The script starts by deleting everything in the table, because \"I will load it again in a minute\". The connection settings on the laptop are the same as in production: there is only one database, and everybody uses the same login.\n\nThe delete works. The load stops halfway with an error. It is 8:55. At 9:00 the store managers open their reports and see almost nothing."
+     },
+     "breakageReason": {
+      "id": "**Tidak ada tempat terpisah untuk uji coba**, dan tidak ada yang bertanya \"apakah ini sudah pernah lulus di suatu tempat?\". Engineer itu membuat kesalahan yang wajar. Tembok yang tidak ada mengubahnya menjadi insiden.\n\nDua hal lain memperburuknya: login pribadi bisa menghapus tabel produksi, dan penghapusan serta pemuatan tidak berada dalam satu transaksi, sehingga pekerjaan yang setengah jadi terlihat oleh semua orang.",
+      "en": "There was **no separate place for tests**, and nothing asked \"has this passed anywhere before?\". The engineer made a normal mistake. The missing walls turned it into an incident.\n\nTwo more things made it worse: a personal login could delete a production table, and the delete and the load were not in one transaction, so half a job became visible."
+     },
+     "fixGuide": {
+      "id": "1. **Pulihkan dulu**: kembalikan tabel dari time travel atau backup (Modul 2.6), lalu cocokkan totalnya dengan sumber.\n2. **Buat environment dev** dengan database sendiri dan sebagian kecil data.\n3. **Cabut akses tulis** ke produksi dari login pribadi. Hanya pipeline yang sudah dirilis yang boleh menulis di sana.\n4. **Tambahkan gerbang**: produksi hanya menerima versi yang sudah lulus di dev.\n5. **Letakkan hapus dan masukkan dalam satu transaksi**, sehingga pembaca melihat tabel lama atau tabel baru, tidak pernah setengahnya.",
+      "en": "1. **Restore first**: bring the table back from time travel or a backup (Module 2.6), and check the totals against the source.\n2. **Create a dev environment** with its own database and a small part of the data.\n3. **Remove write access** to production from personal logins. Only the deployed pipeline may write there.\n4. **Add a gate**: production accepts only a version that has passed in dev.\n5. **Put delete and insert in one transaction**, so that readers see the old table or the new one, never half of it."
+     },
+     "defensivePattern": {
+      "id": "Orang akan selalu berbuat salah, jadi beri kesalahan itu tempat yang tidak berbahaya. Pakai satu basis kode, simpan perbedaannya di config, dan biarkan produksi hanya menerima apa yang sudah lulus.",
+      "en": "People will always make mistakes, so give the mistakes a harmless place to happen. Use one code base, keep the differences in config, and let production accept only what has already passed."
+     }
+    },
+    "quiz": [
+     {
+      "question": {
+       "id": "Mengapa dev dan prod sebaiknya menjalankan kode yang sama?",
+       "en": "Why should dev and prod run the same code?"
+      },
+      "options": [
+       {
+        "id": "Dua versi butuh dua database, dan itu terlalu mahal untuk sebagian besar tim data",
+        "en": "Two versions would need two databases, and that costs far too much money for most teams"
+       },
+       {
+        "id": "Kalau berbeda, Anda menguji satu program lalu menjalankan program lain yang belum diuji",
+        "en": "If they differ, you test one program and then run another one that nobody has tested"
+       },
+       {
+        "id": "Kode yang sama membuat kedua environment selalu berisi baris yang persis sama setiap saat",
+        "en": "The same code makes both environments hold exactly the same rows at every moment"
+       },
+       {
+        "id": "Git tidak bisa menyimpan dua versi dari satu file, jadi tidak ada cara lain untuk itu",
+        "en": "Git cannot store two versions of one file, so there is no other way to do it"
+       }
+      ],
+      "correct": 1,
+      "explanation": {
+       "id": "Sebuah uji hanya bercerita tentang hal yang diuji. Perbedaan seperti database dan ukuran data tempatnya di config.",
+       "en": "A test only says something about the thing that was tested. Differences such as the database and the size of the data belong in config."
+      }
+     },
+     {
+      "question": {
+       "id": "Di mana path database produksi sebaiknya ditulis?",
+       "en": "Where should the path of the production database be written?"
+      },
+      "options": [
+       {
+        "id": "Di dalam kode, di blok `if env == \"prod\"`, supaya semua orang bisa membacanya di sana",
+        "en": "In the code, inside an `if env == \"prod\"` block, so that everyone can read it there"
+       },
+       {
+        "id": "Di nama skripnya, supaya tidak ada yang salah menjalankan skrip secara tidak sengaja",
+        "en": "In the name of the script, so that nobody can start the wrong one by mistake"
+       },
+       {
+        "id": "Di config untuk environment prod, yang dibaca oleh kode ketika program mulai berjalan",
+        "en": "In the config of the prod environment, which the code reads when it starts up"
+       },
+       {
+        "id": "Di pesan untuk tim, karena path seperti ini adalah rahasia bagi orang di luar perusahaan",
+        "en": "In a message to the team, because a path like this one is a secret for outsiders"
+       }
+      ],
+      "correct": 2,
+      "explanation": {
+       "id": "Kode bertanya kepada config ke mana harus menulis. Environment baru berarti satu blok config baru, tanpa perubahan di kode.",
+       "en": "The code asks the config where to write. A new environment is then a new block of config, and no change in the code."
+      }
+     },
+     {
+      "question": {
+       "id": "Sebuah pipeline dijalankan tanpa `--env`. Apa perilaku yang paling aman?",
+       "en": "A pipeline is started without `--env`. What is the safest behaviour?"
+      },
+      "options": [
+       {
+        "id": "Pakai dev, karena proses di dev tidak akan pernah merugikan siapa pun di perusahaan",
+        "en": "Use dev, because a run in dev can never do any harm to anyone in the company"
+       },
+       {
+        "id": "Pakai environment dari proses sebelumnya, karena kemungkinan besar itu yang dimaksud",
+        "en": "Use the environment of the previous run, since that is most likely what was meant"
+       },
+       {
+        "id": "Jalankan di kedua environment secara berurutan, lalu bandingkan kedua hasilnya di akhir",
+        "en": "Run in both environments, one after the other, and compare the two results at the end"
+       },
+       {
+        "id": "Berhenti dengan error dan tidak menulis apa pun, karena tempat tujuannya tidak jelas",
+        "en": "Stop with an error and write nothing, because it does not know which place is meant"
+       }
+      ],
+      "correct": 3,
+      "explanation": {
+       "id": "Nilai bawaan yang diam-diam menyembunyikan kesalahan. Kalau proses malam lupa opsinya dan masuk ke dev, prod diam-diam tidak mendapat data baru.",
+       "en": "A silent default hides the mistake. If the nightly job forgets the option and lands in dev, prod quietly gets no new data."
+      }
+     },
+     {
+      "question": {
+       "id": "Apa yang dibuktikan oleh sidik jari di tiket rilis?",
+       "en": "What does the fingerprint in the release ticket prove?"
+      },
+      "options": [
+       {
+        "id": "Bahwa persis kode ini dan config ini sudah lulus di dev, sampai ke huruf terakhirnya",
+        "en": "That exactly this code and this config have passed in dev, down to the last letter"
+       },
+       {
+        "id": "Bahwa kodenya tidak berisi kesalahan, karena SHA-256 memeriksa logika sebuah program",
+        "en": "That the code contains no mistakes, because a SHA-256 checks the logic of a program"
+       },
+       {
+        "id": "Bahwa orang yang memulai proses ini punya izin untuk mengubah tabel di produksi",
+        "en": "That the person who started the run has permission to change production tables"
+       },
+       {
+        "id": "Bahwa data di dev dan data di prod isinya sama pada hari ketika rilis dilakukan",
+        "en": "That the data in dev and the data in prod are the same on the day of the release"
+       }
+      ],
+      "correct": 0,
+      "explanation": {
+       "id": "Hash hanya mengenali filenya. Ia berkata \"inilah versi yang lulus\". Seberapa baik ujinya adalah pertanyaan lain.",
+       "en": "The hash only identifies the files. It says \"this is the version that passed\". How good the test was is a separate question."
+      }
+     },
+     {
+      "question": {
+       "id": "Seseorang hanya mengubah `config.json` setelah proses dev. Apakah prod masih boleh terbuka?",
+       "en": "Someone changes only `config.json` after the dev run. Should prod still open?"
+      },
+      "options": [
+       {
+        "id": "Ya, karena kodenya tetap sama dan di dalam pipeline hanya kode yang bisa punya bug",
+        "en": "Yes, because the code is the same and only code can have bugs in a pipeline"
+       },
+       {
+        "id": "Tidak, pengaturan yang salah bisa merusak prod separah kode yang salah, jadi harus diuji",
+        "en": "No, a wrong setting can break prod as badly as wrong code, so it must be tested too"
+       },
+       {
+        "id": "Ya, tetapi hanya kalau orang itu menuliskan alasan perubahannya di dalam tiket rilis",
+        "en": "Yes, but only if the person writes down the reason for the change in the ticket"
+       },
+       {
+        "id": "Tidak, karena file config sama sekali tidak boleh diubah lagi setelah rilis yang pertama",
+        "en": "No, because config files must never be changed again after the first release"
+       }
+      ],
+      "correct": 1,
+      "explanation": {
+       "id": "Path database atau batas yang salah adalah salah satu penyebab insiden yang paling umum. Karena itu sidik jari mencakup kedua file.",
+       "en": "A wrong database path or limit is one of the most common causes of incidents. That is why the fingerprint covers both files."
+      }
+     },
+     {
+      "question": {
+       "id": "Dev bekerja dengan 50 dari 500 toko. Apa risikonya?",
+       "en": "Dev works on 50 of the 500 stores. What is a risk of this?"
+      },
+      "options": [
+       {
+        "id": "Proses dev lebih lama daripada proses prod karena harus melewati 450 toko lainnya",
+        "en": "The dev run takes longer than the prod run because it has to skip 450 stores"
+       },
+       {
+        "id": "Kedua environment tidak bisa lagi memakai nama tabel dan nama kolom yang sama",
+        "en": "The two environments can no longer use the same table names or the same columns"
+       },
+       {
+        "id": "Masalah yang hanya ada di toko lain tidak terlihat sebelum proses di prod",
+        "en": "A problem that exists only in the other stores is not seen before the prod run"
+       },
+       {
+        "id": "Tidak ada, karena semua toko mengirim data dengan cara dan pada waktu yang sama",
+        "en": "None, because all stores send their data in the same way and at the same time"
+       }
+      ],
+      "correct": 2,
+      "explanation": {
+       "id": "Dev yang kecil itu cepat dan murah, tetapi tidak melihat semuanya. Karena itu prod tetap punya quality gate sendiri (aturan 4), dan perusahaan besar menambahkan environment staging dengan data penuh.",
+       "en": "A small dev is fast and cheap, but it does not see everything. That is why prod keeps its own quality gate (rule 4), and why large companies add a staging environment with full data."
+      }
+     },
+     {
+      "question": {
+       "id": "Dalam urutan apa pipeline yang hati-hati bekerja?",
+       "en": "In which order should a careful pipeline work?"
+      },
+      "options": [
+       {
+        "id": "Tulis datanya, periksa, lalu hapus lagi kalau pemeriksaannya menemukan masalah",
+        "en": "Write the data, check it, and delete it again if the check finds a problem"
+       },
+       {
+        "id": "Buka database, hapus hari yang lama, periksa filenya, lalu masukkan baris yang baru",
+        "en": "Open the database, delete the old day, check the file, then insert the new rows"
+       },
+       {
+        "id": "Periksa dulu semua alasan untuk berhenti, lalu tulis kalau tidak ada yang berlaku",
+        "en": "Check every reason to stop first, and write only when none of them applies"
+       },
+       {
+        "id": "Tulis tiket rilisnya, jalankan pemeriksaannya, lalu muat datanya ke dalam tabel",
+        "en": "Write the release ticket, run the checks, and then load the data into the table"
+       }
+      ],
+      "correct": 2,
+      "explanation": {
+       "id": "Tolak dulu, tulis terakhir. Proses yang ditolak meninggalkan semuanya persis seperti semula, dan Anda tidak perlu membersihkan apa pun.",
+       "en": "Refuse first, write last. A refused run then leaves everything exactly as it was, and you never have to clean up."
+      }
+     },
+     {
+      "question": {
+       "id": "Dari hal apa gerbang ini TIDAK melindungi Anda?",
+       "en": "What does this gate NOT protect you from?"
+      },
+      "options": [
+       {
+        "id": "Proses prod dengan kode yang diubah setelah proses dev terakhir yang berhasil selesai",
+        "en": "A prod run with code that was changed after the last good dev run was finished"
+       },
+       {
+        "id": "Proses prod dengan config yang diubah setelah proses dev terakhir yang berhasil selesai",
+        "en": "A prod run with a config that was changed after the last good dev run was finished"
+       },
+       {
+        "id": "Proses prod pertama dari pipeline baru yang belum pernah dijalankan siapa pun di dev",
+        "en": "A first prod run of a new pipeline that nobody has ever started in dev before"
+       },
+       {
+        "id": "Orang dengan akses tulis yang membuat tiket palsu atau mengubah prod secara langsung",
+        "en": "A person with write access who creates a false ticket or edits prod directly"
+       }
+      ],
+      "correct": 3,
+      "explanation": {
+       "id": "Gerbang ini menghentikan kesalahan, bukan kecurangan. Perusahaan sungguhan juga mencabut akses tulis ke produksi dari login pribadi, dan itu urusan kontrol akses.",
+       "en": "The gate stops mistakes, not cheating. Real companies also take write access to production away from personal logins, which is the subject of access control."
+      }
+     }
+    ],
+    "resources": [
+     {
+      "label": {
+       "id": "The Twelve-Factor App: Config",
+       "en": "The Twelve-Factor App: Config"
+      },
+      "url": "https://12factor.net/config"
+     },
+     {
+      "label": {
+       "id": "GitHub Docs: Mengelola environment untuk deployment",
+       "en": "GitHub Docs: Managing environments for deployment"
+      },
+      "url": "https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments"
+     },
+     {
+      "label": {
+       "id": "Dokumentasi DuckDB: Transaksi",
+       "en": "DuckDB documentation: Transactions"
+      },
+      "url": "https://duckdb.org/docs/stable/sql/statements/transactions"
+     },
+     {
+      "label": {
+       "id": "Dokumentasi Python: hashlib",
+       "en": "Python documentation: hashlib"
+      },
+      "url": "https://docs.python.org/3/library/hashlib.html"
+     }
+    ],
+    "idPending": false
+   }
+  ]
  }
 ];

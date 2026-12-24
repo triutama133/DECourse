@@ -13,7 +13,7 @@ python3 scripts/test_proof.py                # lab proof codes end to end (needs
 
 ## Language status
 
-English is the source of truth. All 27 modules are complete in both English and Indonesian (`id.md`). `node scripts/build-curriculum.js` checks that both maintain identical structure (same number of lessons, steps, files, deliverables, quiz questions and options, correct answers and code fences). If you change an English file, update `id.md` too.
+English is the source of truth. All 27 modules, and the optional Level 5 missions (`mod-5-1`), are complete in both English and Indonesian (`id.md`). `node scripts/build-curriculum.js` checks that both maintain identical structure (same number of lessons, steps, files, deliverables, quiz questions and options, correct answers and code fences). If you change an English file, update `id.md` too.
 
 ## File format of a module
 

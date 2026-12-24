@@ -623,5 +623,37 @@
    "labs/mod-4-4/starter/jobs_pipeline.py"
   ],
   "require_venv": true
+ },
+ "mod-5-1": {
+  "run": [
+   {
+    "kind": "check",
+    "script": "labs/mod-5-1/check.py",
+    "args": [
+     "{arg0}",
+     "--mission",
+     "all"
+    ]
+   }
+  ],
+  "tests": [
+   "labs/mod-5-1/check.py",
+   "labs/mod-5-1/check_m1.py"
+  ],
+  "work": [
+   "{arg0}/m1/pipeline.py",
+   "{arg0}/m1/config.json"
+  ],
+  "reference": [
+   "labs/mod-5-1/reference/m1/pipeline.py",
+   "labs/mod-5-1/reference/m1/config.json"
+  ],
+  "arg": "workspace",
+  "arg_example": "~/bigco",
+  "starter": [
+   "labs/mod-5-1/starter/m1/pipeline.py",
+   "labs/mod-5-1/starter/m1/config.json"
+  ],
+  "require_venv": true
  }
 }

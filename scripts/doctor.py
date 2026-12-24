@@ -31,7 +31,7 @@ TOOLS = {
     "mod-1-3": {"docker": "PostgreSQL for the EXPLAIN lab, on Python 3.14"},
 }
 NEEDS_POSTGRES = {"mod-1-3": "lab13", "mod-3-2": "lab32", "mod-3-5": "lab35"}   # pgserver has no Python 3.14 build
-CAPSTONE_DIRS = {"mod-4-1": "~/taxi", "mod-4-2": "~/seismic", "mod-4-3": "~/fleet", "mod-4-4": "~/airflow-lab"}
+CAPSTONE_DIRS = {"mod-4-1": "~/taxi", "mod-4-2": "~/seismic", "mod-4-3": "~/fleet", "mod-4-4": "~/airflow-lab", "mod-5-1": "~/bigco"}
 
 
 class Report:
@@ -371,7 +371,7 @@ def main(argv, cwd=None, out=print):
         return 2
     mod = mods[0] if mods else None
     if mod and not (ROOT / "labs" / mod).exists():
-        out(f"There is no {mod}. Modules run from mod-0-0 to mod-4-4.")
+        out(f"There is no {mod}. Modules run from mod-0-0 to mod-4-4, plus the optional missions mod-5-1.")
         return 2
     r = Report(out)
     out(f"DataForge doctor{' for ' + mod if mod else ''}\n")

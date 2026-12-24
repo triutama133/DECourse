@@ -115,5 +115,25 @@
       "mod-4-3",
       "mod-4-4"
     ]
+  },
+  {
+    "levelId": "missions",
+    "optional": true,
+    "levelTitle": {
+      "id": "Level 5: Misi Perusahaan Besar (Opsional)",
+      "en": "Level 5: Big Company Missions (Optional)"
+    },
+    "levelSubtitle": {
+      "id": "KopiKu tumbuh menjadi 500 toko. Kerjakan masalah yang baru muncul di perusahaan besar, satu misi setiap kali, gratis di komputer Anda sendiri.",
+      "en": "KopiKu grows to 500 stores. Work on the problems that only appear in a large company, one mission at a time, free on your own computer."
+    },
+    "badge": {
+      "id": "Opsional",
+      "en": "Optional"
+    },
+    "badgeColor": "amber",
+    "modules": [
+      "mod-5-1"
+    ]
   }
 ]

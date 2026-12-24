@@ -187,6 +187,11 @@ def read_jsonl(path):
     return rows, bad
 
 
+def hear_ctrl_c():
+    """A program started in the background of a shell script ignores Ctrl+C, and so do its children. The loader must hear it."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 def finish(ctx, name, label):
     code, out, err = run_script(ctx, name, 40)
     ctx.check(code == 0, f"{label}: ends without an error", tail(err))
@@ -205,7 +210,8 @@ def ex_1_6_4(ctx):
             return
         for attempt in range(3):                               # on a very busy computer the interruption can come too late: then try again
             api.reset()
-            p = subprocess.Popen([sys.executable, "load.py"], cwd=str(ctx.work), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            p = subprocess.Popen([sys.executable, "load.py"], cwd=str(ctx.work), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                 preexec_fn=None if sys.platform == "win32" else hear_ctrl_c)
             deadline = time.time() + 20
             while time.time() < deadline and p.poll() is None and len(read_jsonl(out_p)[0]) < 10:
                 time.sleep(0.05)

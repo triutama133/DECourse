@@ -635,7 +635,7 @@ class DataForgeApp {
   labHowItWorks(mod) {
     const mm = mod.id.match(/mod-(\d)-(\d)/);
     const level0 = mm && mm[1] === "0";
-    const kind = /^mod-4-/.test(mod.id) ? "capstone" : ["mod-0-3", "mod-1-3", "mod-1-4"].includes(mod.id) ? "sql" : mod.id === "mod-0-1" ? "workspace" : mod.id === "mod-2-3" ? "dbt" : "pytest";
+    const kind = /^mod-5-/.test(mod.id) ? "missions" : /^mod-4-/.test(mod.id) ? "capstone" : ["mod-0-3", "mod-1-3", "mod-1-4"].includes(mod.id) ? "sql" : mod.id === "mod-0-1" ? "workspace" : mod.id === "mod-2-3" ? "dbt" : "pytest";
     const alsoPytest = ["mod-1-3", "mod-1-4"].includes(mod.id);
     const C = (t) => `<code>${this.esc(t)}</code>`;
     const how = {
@@ -651,6 +651,9 @@ class DataForgeApp {
       workspace: this.l(
         `Lab ini membangun folder kerja, bukan menulis fungsi. Pemeriksa ${C("check.py")} melihat folder Anda dan mencetak satu baris per syarat (venv, Git, ${C(".gitignore")}, skrip), masing-masing lulus atau gagal dengan petunjuk.`,
         `This lab builds a workspace folder rather than functions. The ${C("check.py")} checker looks at your folder and prints one line per requirement (venv, Git, ${C(".gitignore")}, script), each passed or failed with a hint.`),
+      missions: this.l(
+        `Setiap misi berdiri sendiri. ${C("check.py <folder> --mission N")} memeriksa misi N dan mencetak ${C("PASS")}/${C("FAIL")} per aturan, plus ringkasan. ${C("--hint 1")} sampai ${C("--hint 3")} memberi petunjuk bertingkat; coba sendiri minimal 30 menit sebelum memintanya.`,
+        `Each mission stands on its own. ${C("check.py <folder> --mission N")} checks mission N and prints ${C("PASS")}/${C("FAIL")} per rule, plus a summary. ${C("--hint 1")} to ${C("--hint 3")} give hints of increasing detail; try for at least 30 minutes before you ask.`),
       capstone: this.l(
         `Capstone ini dibangun per langkah. ${C("check.py <folder> --step N")} memeriksa langkah N dan mencetak ${C("PASS")}/${C("FAIL")} per pemeriksaan, plus ringkasan. ${C("--hint 1")} sampai ${C("--hint 3")} memberi petunjuk bertingkat; coba sendiri minimal 30 menit sebelum memintanya.`,
         `This capstone is built step by step. ${C("check.py <folder> --step N")} checks step N and prints ${C("PASS")}/${C("FAIL")} per check, plus a summary. ${C("--hint 1")} to ${C("--hint 3")} give hints of increasing detail; try for at least 30 minutes before you ask.`)
@@ -1296,9 +1299,15 @@ class DataForgeApp {
     this.renderChrome();
   }
 
+  // The 27 modules of the main course. An optional level (the big company missions) never counts towards "x of 27".
+  coreModules() {
+    return CURRICULUM_DATA.filter((l) => !l.optional).flatMap((l) => l.modules);
+  }
+
   renderHeaderStats() {
-    const total = CURRICULUM_DATA.reduce((n, lvl) => n + lvl.modules.length, 0);
-    const done = this.completedModules.length;
+    const core = this.coreModules();
+    const total = core.length;
+    const done = core.filter((m) => this.completedModules.includes(m.id)).length;
     const pct = Math.round((done / total) * 100);
     const g = this.computeGamificationStats();
     const gamiEl = document.getElementById("header-gamification");
@@ -3735,7 +3744,7 @@ Hello from KopiKu</code></pre>
         icon: "🌐",
         title: this.l("Full-Stack Data Engineer (Semua 27 Modul)", "Full-Stack Data Engineer (All 27 Modules)"),
         desc: this.l("Jalur lengkap dari Python/SQL dasar hingga Lakehouse, Spark, Kafka, FinOps, AI RAG & 4 Capstone.", "Complete mastery from zero Python/SQL to Lakehouse, Spark, Kafka, FinOps, AI RAG & 4 Capstones."),
-        modules: CURRICULUM_DATA.flatMap((l) => l.modules.map((m) => m.id))
+        modules: this.coreModules().map((m) => m.id)
       },
       {
         id: "analytics",
@@ -3775,7 +3784,7 @@ Hello from KopiKu</code></pre>
   // ================= ROADMAP =================
   renderRoadmapView() {
     const t = window.TRANSLATIONS[this.lang] || window.TRANSLATIONS.id;
-    const allMods = CURRICULUM_DATA.flatMap((l) => l.modules);
+    const allMods = this.coreModules();
     const totalMods = allMods.length;
     const totalLessons = allMods.reduce((s, m) => s + (m.lessons ? m.lessons.length : 0), 0);
     const readLessonsCount = allMods.reduce((s, m) => s + ((this.lessonsDone[m.id] || []).length), 0);
@@ -3930,7 +3939,7 @@ Hello from KopiKu</code></pre>
         </section>
 
         <div class="stat-strip" role="list">
-          <div role="listitem"><span class="num">${this.completedModules.length}</span><span class="muted small"> / ${totalMods} ${this.l("modul", "modules")}</span></div>
+          <div role="listitem"><span class="num">${allMods.filter((m) => this.completedModules.includes(m.id)).length}</span><span class="muted small"> / ${totalMods} ${this.l("modul", "modules")}</span></div>
           <div role="listitem"><span class="num">${readLessonsCount}</span><span class="muted small"> / ${totalLessons} ${this.l("materi", "lessons")}</span></div>
           <div role="listitem"><span class="num">${proofCount + tryItCount}</span><span class="muted small"> ${this.l("bukti lab & Try-it", "lab proofs & Try-its")}</span></div>
           <div role="listitem"><span class="num">${sqlSolved}</span><span class="muted small"> / ${sqlTotal} ${this.l("tantangan SQL", "SQL challenges")}</span></div>
@@ -5093,7 +5102,7 @@ Hello from KopiKu</code></pre>
     const text = [
       `⚡ DataForge Verified Engineering Scorecard`,
       `• Rank: ${g.leagueIcon} ${g.leagueName} (${g.xp.toLocaleString()} XP · 🔥 ${g.streakDays}d Streak)`,
-      `• Modules Completed: ${this.completedModules.length}/27`,
+      `• Modules Completed: ${this.coreModules().filter((m) => this.completedModules.includes(m.id)).length}/27`,
       `• Local proofs: ${g.proofCount} DF1 Labs · ${g.tryItCount} TRY1 Checks · ${g.chaosCount} CHAOS1 Drills · ${g.portCount} PORT1 Git Repos`,
       `• Practice & Simulators: ${g.sqlCount}/${totalSql} SQL Sandbox · ${g.sqlArenaPassCount}/4 SQL Arena · ${g.pyChalCount}/${totalPy} PyLab · ${g.jobCareerOffers}/4 Career Offers · ${g.interviewPassCount}/3 Panel Loops`
     ].join("\n");
@@ -6520,8 +6529,9 @@ Hello from KopiKu</code></pre>
   // ================= JOB READINESS DASHBOARD =================
   renderReadinessView() {
     const g = this.computeGamificationStats();
-    const totalModules = CURRICULUM_DATA.reduce((n, lvl) => n + lvl.modules.length, 0);
-    const completedCount = this.completedModules.length;
+    const coreMods = this.coreModules();
+    const totalModules = coreMods.length;
+    const completedCount = coreMods.filter((m) => this.completedModules.includes(m.id)).length;
     const solvedSqlCount = this.solvedChallenges.length;
     const totalSqlCount = (window.SQL_PLAYGROUND && SQL_PLAYGROUND.challenges) ? SQL_PLAYGROUND.challenges.length : 59;
     const totalPyCount = (window.PY_CHALLENGES || []).length || 51;
