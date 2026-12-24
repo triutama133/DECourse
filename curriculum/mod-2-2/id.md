@@ -197,7 +197,7 @@ Time travel bekerja karena snapshot lama masih menunjuk ke file lama. Delete men
 @ask Apa yang harus terjadi pada file data?
 @choice Semuanya harus ditulis ulang dengan nama kolom yang baru | Itu yang terjadi pada file Parquet biasa yang dicocokkan menurut nama kolom. Iceberg melacak setiap kolom dengan field id. Coba lagi.
 @choice File diganti namanya satu per satu, memakan beberapa jam | File tidak disentuh sama sekali. Coba lagi.
-@choice * Tidak ada: hanya metadata tabel yang berubah, karena kolom dilacak dengan id | Betul. File data tetap memegang field id 3, dan metadata baru berkata bahwa id 3 sekarang bernama `order_status`. Perubahan itu selesai sekejap, berapa pun ukuran tabelnya.
+@choice * Tidak ada: hanya metadata tabel yang berubah, karena kolom dilacak dengan id | Betul. File data tetap memegang field id 4, dan metadata baru berkata bahwa id 4 sekarang bernama `order_status`. Perubahan itu selesai sekejap, berapa pun ukuran tabelnya.
 @teacher Karena itu format tabel bisa mengembangkan skema dengan aman: makna sebuah kolom ada di metadata, bukan di file.
 :::
 

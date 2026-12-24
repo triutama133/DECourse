@@ -644,18 +644,18 @@ Finally, **practise the loop** until it is automatic: make a small change, run i
 > Prove that your entire workbench functions as intended:
 > 1. Make sure you are in `~/kopiku` with its virtual environment active: `cd ~/kopiku && source venv/bin/activate`
 > 2. Tell the shell where you cloned the course (change the path to YOUR folder): `export COURSE=~/projects/DECourse` (the folder from Start here, step 3; `export` lasts only in this terminal window)
-> 3. Copy the generator and generate data: `cp $COURSE/labs/shared/shopgen.py . && python3 shopgen.py --out data`
-> 4. Copy the starter script: `cp $COURSE/labs/mod-0-1/starter/summarize.py .`
+> 3. Copy the generator and generate data: `cp "$COURSE/labs/shared/shopgen.py" . && python3 shopgen.py --out data`
+> 4. Copy the starter script: `cp "$COURSE/labs/mod-0-1/starter/summarize.py" .`
 > 5. Open `summarize.py` in your editor and implement it: count each `order_id` once (deduplicate repeated rows), normalize statuses to trimmed lower-case, and print one sorted line per status in the format `"<status> <count>"`.
 > 6. Commit script and generator, then freeze requirements: `git add shopgen.py summarize.py && git commit -m "feat: count orders by status"` and `python -m pip freeze > requirements.txt && git add requirements.txt && git commit -m "chore: freeze requirements"`
-> 7. Run the automated checker from the course repo: `python3 $COURSE/labs/mod-0-1/check.py ~/kopiku`
+> 7. Run the automated checker from the course repo: `python3 "$COURSE/labs/mod-0-1/check.py" ~/kopiku`
 > When all 16 checks PASS, congratulations! You have a verified professional data engineering environment (in the Lab below, skip Steps 1–5 and jump straight to Steps 6–7).
 
 ## @lab Lab: build your KopiKu workspace
 Create the project folder that you will use for the rest of the course, and prove it is set up correctly with an automatic checker. Your workspace needs an isolated environment, a Git history with sensible commits, a `.gitignore` that protects you, and a small script that counts orders by status.
 
 ### @steps
-> **Already followed Practice Pauses 4–7 in `~/kopiku`?** **Skip Steps 1–5**: do **not** re-run `cp $COURSE/labs/mod-0-1/starter/summarize.py .` or it will overwrite your finished script! Jump straight to **Step 6** (`check.py`) and **Step 7** (course venv + `prove.py`).
+> **Already followed Practice Pauses 4–7 in `~/kopiku`?** **Skip Steps 1–5**: do **not** re-run `cp "$COURSE/labs/mod-0-1/starter/summarize.py" .` or it will overwrite your finished script! Jump straight to **Step 6** (`check.py`) and **Step 7** (course venv + `prove.py`).
 
 1. Create the folder and move into it:
 
@@ -678,11 +678,11 @@ git commit -m "Start project with a .gitignore"
 
 ```bash
 export COURSE=~/projects/DECourse
-cp $COURSE/labs/shared/shopgen.py .
+cp "$COURSE/labs/shared/shopgen.py" .
 python3 shopgen.py --out data
 ```
 
-4. Copy the starter script into your project with `cp $COURSE/labs/mod-0-1/starter/summarize.py .` (**do not run this `cp` if you already finished `summarize.py` in Practice Pause 7**, or it will overwrite your code), open it in your editor and implement it. It must count each `order_id` once and group by lower-case status. Try it, and compare with the terminal one-liner from the lessons (remember the one-liner double-counts duplicates, so the numbers will differ slightly: that is the point):
+4. Copy the starter script into your project with `cp "$COURSE/labs/mod-0-1/starter/summarize.py" .` (**do not run this `cp` if you already finished `summarize.py` in Practice Pause 7**, or it will overwrite your code), open it in your editor and implement it. It must count each `order_id` once and group by lower-case status. Try it, and compare with the terminal one-liner from the lessons (remember the one-liner double-counts duplicates, so the numbers will differ slightly: that is the point):
 
 ```bash
 python3 summarize.py data/orders.csv
@@ -701,7 +701,7 @@ git commit -m "Record dependencies in requirements.txt"
 6. Run the checker and fix anything it reports:
 
 ```bash
-python3 $COURSE/labs/mod-0-1/check.py ~/kopiku
+python3 "$COURSE/labs/mod-0-1/check.py" ~/kopiku
 ```
 
 7. **Get ready for Module 0.2 and prove your workspace.** First leave `~/kopiku`'s venv with `deactivate`, then create the shared course virtual environment once inside your course folder (`$COURSE`), install `pytest` (Module 0.2 uses it right next; if you tried `Lab 0.0` only in the browser preview earlier, run `pytest labs/mod-0-0/test_lab.py -v` here too), and generate your Module 0.1 proof code:

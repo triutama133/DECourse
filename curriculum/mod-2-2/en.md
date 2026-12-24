@@ -197,7 +197,7 @@ Time travel works because old snapshots still point to old files. A delete write
 @ask What has to happen to the data files?
 @choice All of them must be rewritten with the new column name | That is what happens with plain Parquet files matched by column name. Iceberg tracks every column by a field id instead. Try again.
 @choice The files are renamed one by one, which takes a few hours | Files are not touched at all. Try again.
-@choice * Nothing: only the table's metadata changes, because columns are tracked by id | Yes. The data files still hold field id 3, and the new metadata says that id 3 is now called `order_status`. The change takes a moment, whatever the table size.
+@choice * Nothing: only the table's metadata changes, because columns are tracked by id | Yes. The data files still hold field id 4, and the new metadata says that id 4 is now called `order_status`. The change takes a moment, whatever the table size.
 @teacher That is why a table format can evolve a schema safely: the meaning of a column lives in the metadata, not in the file.
 :::
 

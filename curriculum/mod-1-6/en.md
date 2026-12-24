@@ -604,13 +604,13 @@ Chapter 7 of *Fundamentals of Data Engineering* lists the ways data reaches a pl
 >
 > **You should see:** order `PO-2026-0042` dated `20260115` with three lines, `BEAN-ARABICA-1KG` `1700000`, `CUP-PAPER-12OZ` `60000` and `MILK-OAT-CASE` `1200000`, total `2960000`, and both checks passing (`3` lines, `7` segments). The broken file still parses without an error, but the cup line is gone: `2` lines found where `CTT` says `3`, and `6` segments where `SE` says `7`. Without the checks you would have loaded an order of `2900000` and nobody would know.
 
-:::ask In an EDI file, `PO*1001*20260105~` is one segment. What are the `*` and the `~`?
+:::ask In an EDI file, `PO1*1*20*BG*85000~` is one segment. What are the `*` and the `~`?
 @options
 * `*` separates elements; `~` ends the segment
 `*` ends the segment; `~` separates the elements
 both are comments that the reader ignores
 @why
-EDI is text made of segments that end in `~`, whose elements are separated by `*`. The first element names the kind of segment, here a purchase order.
+EDI is text made of segments that end in `~`, whose elements are separated by `*`. The first element names the kind of segment: `PO1` is one order line, here 20 bags at 85,000 each.
 :::
 
 ## @lesson Visual flow tools: Apache NiFi, Talend and SSIS {optional}

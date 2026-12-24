@@ -272,7 +272,7 @@ FROM FILES (
   uris = ['gs://kopiku-raw/orders/dt=2026-10-19/*.parquet']
 );
 
--- Redshift (parallel COPY from S3 using an attached AWS Identity and Access Management / IAM Role — zero hardcoded keys!)
+-- Redshift (parallel COPY from S3 using an attached AWS Identity and Access Management / IAM Role: zero hardcoded keys!)
 TRUNCATE TABLE analytics.stg_orders;
 COPY analytics.stg_orders
 FROM 's3://kopiku-raw/orders/dt=2026-10-19/'
@@ -516,7 +516,7 @@ FROM analytics.fct_orders_nested
 WHERE order_date = DATE '2026-10-19'
 GROUP BY city;
 
--- 3. Querying line-item metrics uses CROSS JOIN UNNEST(items) — co-located inside the same row!
+-- 3. Querying line-item metrics uses CROSS JOIN UNNEST(items): co-located inside the same row!
 SELECT
   o.city,
   item.roast,

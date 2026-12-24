@@ -82,10 +82,10 @@ Dalam pemrosesan batch tradisional, waktu bersifat statis: file memuat data hist
 ### Jebakan Penggunaan Processing Time:
 Mengapa kita tidak menyederhanakan arsitektur dengan hanya memakai processing time? Cara tersebut memang tidak membutuhkan watermark, tidak perlu melacak late data, dan bebas buffer memori.
 Namun, bayangkan skenario armada kendaraan yang melintasi terowongan bawah tanah kota tanpa sinyal seluler:
-- Sepuluh taksi menyelesaikan perjalanan penumpang antara pukul 08:00 dan 08:05.
+- Seribu taksi masing-masing menyelesaikan satu perjalanan penumpang antara pukul 08:00 dan 08:05.
 - Karena berada di terowongan, modem seluler tidak dapat memancarkan paket data.
 - Pada pukul 08:15, seluruh armada keluar dari terowongan dan kembali memperoleh sinyal 5G.
-- Buffer telemetri lokal langsung mengirimkan 1.000 event secara serentak ke gateway dalam rentang dua detik.
+- Buffer telemetri lokal langsung mengirimkan 1.000 event perjalanan itu secara serentak ke gateway dalam rentang dua detik.
 
 Jika Anda mengelompokkan data berdasarkan **processing time**, pipeline Anda akan mencatat 0 perjalanan pada pukul 08:00-08:05, lalu mencatat lonjakan ekstrem sebesar 1.000 perjalanan pada pukul 08:15-08:16! Algoritma penetapan harga dinamis (surge pricing) akan menyimpulkan terjadi lonjakan permintaan darurat di terowongan pada 08:15 dan menaikkan tarif penumpang berkali-kali lipat, sementara menganggap pukul 08:00 tidak ada aktivitas pelanggan sama sekali.
 
@@ -343,7 +343,7 @@ Untuk melanjutkan pemrosesan tanpa harus mengulang pembacaan dari baris pertama,
 ```json
 {
   "last_offset": 200,
-  "high_watermark": 1704071400,
+  "high_watermark": 1704071270,
   "total_events_processed": 200,
   "total_late_events_dropped": 0,
   "total_windows_emitted": 118,

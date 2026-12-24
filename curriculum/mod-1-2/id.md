@@ -1184,7 +1184,7 @@ Di tim data engineering sesungguhnya, Anda hampir tidak pernah bekerja sendirian
 **1. Pre-Commit Hook Otomatis (`.pre-commit-config.yaml`).** Menunggu sampai kode di-push ke GitHub baru menyadari bahwa Anda tidak sengaja men-commit file CSV 200 MB, meninggalkan private key API, atau merusak format Python sangat membuang waktu tim. Framework `pre-commit` menjalankan pemeriksaan lokal cepat *sebelum* `git commit` diizinkan berhasil:
 
 ```yaml
-# .pre-commit-config.yaml — berjalan otomatis setiap kali `git commit` dijalankan
+# .pre-commit-config.yaml: berjalan otomatis setiap kali `git commit` dijalankan
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.6.0

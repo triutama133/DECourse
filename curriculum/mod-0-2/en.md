@@ -300,7 +300,7 @@ Data arrives in a handful of file formats. Knowing their traps saves hours.
 @teacher Use Python's `csv` module for CSV files, never `split(",")`.
 :::
 
-**CSV** (comma-separated values) is the most common exchange format and the least reliable. It has no types: every value is text, so `007` and `7` and `"7"` are indistinguishable until you decide. It has no standard for dates, decimal separators, quoting or encoding; a customer name containing a comma or a line break breaks naive parsing. Always use a real CSV parser (Python's `csv` module), never `line.split(",")`, and always state the encoding (usually UTF-8).
+**CSV** (comma-separated values) is the most common exchange format and the least reliable. It has no types: every value is text, so nothing in the file tells you whether `007` is the number 7 or a code whose zeros matter: you decide. It has no standard for dates, decimal separators, quoting or encoding; a customer name containing a comma or a line break breaks naive parsing. Always use a real CSV parser (Python's `csv` module), never `line.split(",")`, and always state the encoding (usually UTF-8).
 
 **JSON** and **NDJSON**. JSON describes nested data as key-value pairs, for example, `{"order_id": 4821, "total": 150000, "paid": true, "coupon": null}`, and has basic types (string, number, boolean, `null`, which becomes `None` in Python). NDJSON (newline-delimited JSON) puts one JSON object per line, which lets you process a huge file one line at a time without loading it all. Click events and logs commonly use NDJSON. Watch for fields that are sometimes missing and for numbers that arrive as strings.
 

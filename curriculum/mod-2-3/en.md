@@ -582,12 +582,26 @@ dbt build --profiles-dir .
 ```
 
    Expect passes and one warning for the orphan customers.
-6. Simulate the later load and build again. First query and note the numbers in `fct_daily_revenue` (for example for `2026-01-25` and `2026-01-31`), then run a full rebuild (`dbt run --select fct_daily_revenue --full-refresh --profiles-dir .`, which overwrites the table in place) and confirm the numbers still match:
+6. Simulate the later load. First look at the numbers you have now, still inside `labs/mod-2-3/kopiku_dbt/`:
+
+```bash
+python3 -c "import duckdb, os; duckdb.connect(os.environ['KOPIKU_DB']).sql(\"select order_date, orders, revenue_idr from fct_daily_revenue where order_date in ('2026-01-25', '2026-01-31') order by 1\").show()"
+```
+
+   You should see one row: 25 January with `106` orders and `39370000`. Now load the second batch, build again, and run the same query once more:
 
 ```bash
 python3 ../load_raw.py ../../../data $KOPIKU_DB --next
 dbt build --profiles-dir .
 ```
+
+   The 25th must now show `86` orders and `32585000` (the late refunds and cancellations arrived), and 31 January appears with `50` orders and `6225000`. If the 25th still says 106, your watermark misses late changes. Last, prove it with a rebuild from zero, then run the query a third time:
+
+```bash
+dbt run --select fct_daily_revenue --full-refresh --profiles-dir .
+```
+
+   The numbers must not change: your incremental table equals a full recalculation.
 
 7. Return to the course root and run the lab's tests, which do all of the above in a clean temporary copy:
 

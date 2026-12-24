@@ -227,6 +227,8 @@ def daily_revenue(): ...
 Many teams run Airflow as a managed service (Amazon MWAA, Google Cloud Composer, Astronomer) rather than operating it themselves.
 
 > 🛠 **Try it (5 min, pen and paper: DAG design check).** Look at the Airflow `@dag` above. Why should `read_csv` or database queries stay *inside* `@task def extract()`, never at the top of the file outside `@task`? And if you backfill `2026-01-01` through `2026-01-07`, what value must `extract()` and `load()` use instead of `datetime.now()`?
+>
+> **You should see (compare when you are done):** Airflow re-reads this file again and again to look for changes, so code at the top would read the CSV or query the database on every parse, even when no run is due. Inside `@task` it runs only when the task runs. In the backfill each run must use the date it was given (`ds`, which `extract()` passes on as `batch["day"]` and `result["day"]`), so seven runs load seven different days.
 
 :::ask In Airflow you set `retries=3` on a task that appends rows to a table. What must be true for retries to be safe?
 @options
@@ -266,10 +268,10 @@ def daily_orders(context: AssetExecutionContext, paths: Paths) -> MaterializeRes
     return MaterializeResult(metadata={"rows": len(cleaned)})
 
 @asset(partitions_def=daily, deps=[daily_orders])  # same partition of the upstream asset
-def daily_revenue(...): ...
+def daily_revenue(context: AssetExecutionContext, paths: Paths): ...
 
 @asset(deps=[AssetDep(daily_revenue, partition_mapping=AllPartitionMapping())])
-def revenue_report(...): ...                       # unpartitioned: depends on every day computed so far
+def revenue_report(paths: Paths): ...              # unpartitioned: depends on every day computed so far
 ```
 
 Concepts you will use in the lab:
@@ -650,6 +652,7 @@ dagster dev -f labs/mod-2-4/orchestration.py
 ### @verify
 ```bash
 pytest labs/mod-2-4 -v
+python3 scripts/prove.py mod-2-4
 ```
 
 Known-good run: `LAB_DIR=reference pytest labs/mod-2-4 -v`.

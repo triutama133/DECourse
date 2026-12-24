@@ -227,6 +227,8 @@ def daily_revenue(): ...
 Banyak organisasi memilih menggunakan managed service Airflow di cloud (seperti Amazon MWAA, Google Cloud Composer, atau Astronomer) untuk mengeliminasi beban perawatan infrastruktur scheduler dan worker database sendiri.
 
 > 🛠 **Coba sendiri (5 menit, pena dan kertas: pemeriksaan desain DAG).** Perhatikan `@dag` Airflow di atas. Mengapa pembacaan file atau query database harus berada *di dalam* `@task def extract()`, bukan di tingkat atas file di luar `@task`? Dan jika Anda menjalankan backfill `2026-01-01` sampai `2026-01-07`, nilai tanggal apa yang wajib dipakai `extract()` dan `load()` alih-alih `datetime.now()`?
+>
+> **Seharusnya Anda melihat (bandingkan setelah selesai):** Airflow membaca ulang file ini terus-menerus untuk mencari perubahan, jadi kode di tingkat atas akan membaca CSV atau meng-query database setiap kali file dibaca, meskipun tidak ada run yang dijadwalkan. Di dalam `@task`, kode itu hanya berjalan saat task berjalan. Saat backfill, tiap run harus memakai tanggal yang diberikan kepadanya (`ds`, yang diteruskan `extract()` sebagai `batch["day"]` dan `result["day"]`), sehingga tujuh run memuat tujuh hari yang berbeda.
 
 :::ask Di Airflow Anda menetapkan `retries=3` pada task yang menambahkan baris ke sebuah tabel. Apa yang harus benar agar retry aman?
 @options
@@ -266,10 +268,10 @@ def daily_orders(context: AssetExecutionContext, paths: Paths) -> MaterializeRes
     return MaterializeResult(metadata={"rows": len(cleaned)})
 
 @asset(partitions_def=daily, deps=[daily_orders])  # partisi yang sama dari asset hulu
-def daily_revenue(...): ...
+def daily_revenue(context: AssetExecutionContext, paths: Paths): ...
 
 @asset(deps=[AssetDep(daily_revenue, partition_mapping=AllPartitionMapping())])
-def revenue_report(...): ...                       # non-partisi: bergantung pada seluruh partisi harian yang ada
+def revenue_report(paths: Paths): ...              # non-partisi: bergantung pada seluruh partisi harian yang ada
 ```
 
 Konsep esensial yang akan Anda terapkan dalam pengerjaan lab:
@@ -650,6 +652,7 @@ dagster dev -f labs/mod-2-4/orchestration.py
 ### @verify
 ```bash
 pytest labs/mod-2-4 -v
+python3 scripts/prove.py mod-2-4
 ```
 
 Verifikasi terhadap kode referensi: `LAB_DIR=reference pytest labs/mod-2-4 -v`.

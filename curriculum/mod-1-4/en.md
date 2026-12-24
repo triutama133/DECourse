@@ -410,7 +410,7 @@ A model is code and deserves tests. A minimum set, all of which the lab enforces
 - **A business-logic check from an independent calculation**: the lab computes revenue by tier at purchase in plain Python and compares it with the SQL result; two different methods agreeing is strong evidence.
 
 :::talk The test that would have caught it
-@teacher A new fact table loads fine, every test is green, and yet revenue is 21% too high. The cause is a join to a customer dimension that has several versions per customer. The source had 7,123 order lines; the fact table has 8,584 rows.
+@teacher A new fact table loads fine, every test is green, and yet revenue is 20% too high. The cause is a join to a customer dimension that has several versions per customer. The source had 7,123 order lines; the fact table has 8,552 rows.
 @ask Which simple test would have caught this on the first day?
 @choice A test that no column contains NULL | Nothing in the story is NULL: the rows are duplicated, not empty. Try again.
 @choice * A reconciliation test: the fact table must have the same number of rows (and the same total) as the source | Yes. A row count and a revenue total compared with the source expose a fan-out at once. Pair it with a uniqueness test on the declared grain.

@@ -249,9 +249,9 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-4-2 ~/seismic",
   "argExample": "~/seismic",
-  "tests": "4aad3196",
-  "starter": "59e0be4b",
-  "reference": "9c4110d5"
+  "tests": "50a82ec1",
+  "starter": "3fa01040",
+  "reference": "a7cd69f2"
  },
  "mod-4-3": {
   "arg": "workspace",

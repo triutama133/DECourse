@@ -82,10 +82,10 @@ In batch processing, time is static: a file contains historical rows from yester
 ### The Processing Time Trap:
 Why not simply use processing time? It requires no stateful watermarking, no late data handling, and zero buffer queues.
 Consider connected fleet vehicles driving through urban tunnels or cellular dead zones:
-- Ten taxis complete trips between 08:00 and 08:05.
+- A thousand taxis complete one trip each between 08:00 and 08:05.
 - Because they are inside an underground tunnel, their cellular modems cannot transmit packets.
-- At 08:15, all ten taxis emerge from the tunnel and establish 5G connectivity.
-- Their telemetry buffers dump 1,000 buffered events into the ingestion gateway simultaneously within two seconds.
+- At 08:15, all of them emerge from the tunnel and establish 5G connectivity.
+- Their telemetry buffers dump the 1,000 buffered trip events into the ingestion gateway simultaneously within two seconds.
 
 If you group events by **processing time**, your pipeline will register 0 trips between 08:00 and 08:05, and a massive spike of 1,000 trips between 08:15 and 08:16! An automated surge-pricing system or fleet capacity allocator will conclude that an unprecedented emergency surge occurred at 08:15 and raise passenger fares unfairly, while assuming 08:00 had zero customer demand.
 
@@ -344,7 +344,7 @@ To resume processing without reprocessing the entire stream from scratch, the pr
 ```json
 {
   "last_offset": 200,
-  "high_watermark": 1704071400,
+  "high_watermark": 1704071270,
   "total_events_processed": 200,
   "total_late_events_dropped": 0,
   "total_windows_emitted": 118,

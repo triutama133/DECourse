@@ -84,7 +84,7 @@ GeoJSON Feature Collection
     │   ├── time: 1704093009476     <-- Event epoch ms (UTC)
     │   ├── updated: 1791612789213  <-- Revision epoch ms (UTC)
     │   ├── status: "reviewed"      <-- "automatic" vs "reviewed"
-    │   ├── tsunami: 1              <-- 1 if tsunami warning issued, 0 otherwise
+    │   ├── tsunami: 1              <-- 1 for a large event in an ocean region, else 0 (not proof of a tsunami)
     │   ├── sig: 2376               <-- Significance rating
     │   └── type: "earthquake"
     └── geometry:
@@ -199,7 +199,7 @@ Or the inverse:
 
 ### The Solution:
 1. **Commit data to analytical storage first.**
-2. **Update checkpoint state in memory only after database commit succeeds.**
+2. **Advance the watermark only when the whole sync has finished.** Save each page's data right away, but keep the new watermark in memory until the **last** page is stored. The reason is easy to miss: the API returns pages in order of the event `time`, while your watermark follows `updated`. Page 1 can hold an old earthquake that was revised yesterday. If you save that `updated` after page 1 and crash, the next run asks only for changes after yesterday, and every page you had not read yet is skipped **forever**. Measured on the seed file: a crash after the first 100 of 513 events would lose the other 413. If you wait until the end, a crash only costs reading some pages again, which the upsert makes harmless.
 3. **Write `state.json` via atomic rename:**
    ```python
    tmp_file = state_path.with_name(state_path.name + ".tmp")  # state.json.tmp
@@ -220,13 +220,13 @@ A checkpoint may only describe data that is safely stored. Crashing between the 
 
 > 💡 **Practice Pause 3 (Step 3: Stateful Watermarking & Atomic Crash Recovery):**
 > 1. Open `pipeline.py` in your workspace using your text editor.
-> 2. Implement `high_watermark_epoch_ms` tracking on the largest committed `updated` timestamp, query with `updatedafter` formatted as an **ISO-8601 UTC string** (e.g., `2024-01-04T13:50:49Z`, NOT raw epoch ms) on subsequent runs, and protect `state.json` writes via atomic rename (`state.json.tmp` + `os.replace`).
+> 2. Implement `high_watermark_epoch_ms` tracking on the largest committed `updated` timestamp (saved once, after the last page of the sync), query with `updatedafter` formatted as an **ISO-8601 UTC string** (e.g., `2024-01-04T13:50:49Z`, NOT raw epoch ms) on subsequent runs, and protect `state.json` writes via atomic rename (`state.json.tmp` + `os.replace`).
 > 3. Run the step 3 check in terminal:
 >    `python3 labs/mod-4-2/check.py ~/seismic --step 3`
 > 4. **Success Indicator:** All step 3 checks report `PASS`, proving mid-flight socket drops do not advance checkpoints prematurely and subsequent runs produce zero loss and zero duplicates.
 
 :::drill python The watermark never goes backwards
-After each page, the pipeline keeps the largest `updated` time it has **committed**. Write `next_watermark(current, updated_values)`: `current` is the stored number (or `None` for a first run) and `updated_values` is a list of the `updated` numbers just committed. Return the new watermark: the largest of all of them, never lower than `current`.
+While it reads the pages, the pipeline remembers the largest `updated` time it has **committed**, and it saves that number when the sync is complete. Write `next_watermark(current, updated_values)`: `current` is the stored number (or `None` for a first run) and `updated_values` is a list of the `updated` numbers just committed. Return the new watermark: the largest of all of them, never lower than `current`.
 @starter
 # write your function below this line
 
@@ -309,7 +309,7 @@ A common rookie mistake is issuing HTTP requests without an explicit timeout (e.
 retry immediately, as fast as possible
 give up and fail the run at once
 @why
-429 means "you are asking too fast", a transient failure. Respect `Retry-After`, add jitter so many clients do not return at the same instant, and cap the attempts. A 400-level error such as 404 is not transient: retrying never fixes it.
+429 means "you are asking too fast", a transient failure. Respect `Retry-After`, add jitter so many clients do not return at the same instant, and cap the attempts. Most other 4xx errors, such as 404, are not transient: retrying never fixes it.
 :::
 
 > 💡 **Practice Pause 4 (Step 4: Network Resilience: HTTP 429 Rate-Limits & 5xx Backoff):**
@@ -350,11 +350,11 @@ Without jitter, clients that failed together retry together and hit the server i
 
 ## @lesson The Dead-Letter Queue (DLQ) & Historical Backfills
 :::talk A backfill and the watermark
-@teacher Your earthquake pipeline remembers a high-watermark: the newest event time it has loaded. Someone finds a gap in last year's data and starts a backfill that reloads March of last year. It runs for an hour and finishes.
+@teacher Your earthquake pipeline remembers a high-watermark: the newest `updated` time it has loaded. Someone finds a gap in last year's data and starts a backfill that reloads March of last year. It runs for an hour and finishes.
 @ask What should the backfill do to the production watermark?
 @choice Move it back to March, because that is the latest data it loaded | Then tomorrow's incremental run would start from last March and reload a year of data. Try again.
 @choice * Leave it untouched: a backfill repairs the past, it must not change where the live pipeline continues | Yes. The incremental run keeps advancing the watermark. A backfill is a separate, bounded job over a past range, and it must not disturb the state of the live one.
-@choice Move it to the end of the backfill's range | That is still in the past. It would make the live pipeline skip everything after March. Try again.
+@choice Move it to the end of the backfill's range | That is still in the past: tomorrow's run would fetch everything since March again. Try again.
 @teacher Two kinds of run, two kinds of state: incremental runs own the watermark, and backfills never touch it.
 :::
 
@@ -444,7 +444,7 @@ Build `pipeline.py` and `profile.json` in your own workspace, one step at a time
 1. **Setup.** Follow the setup instructions in Lesson 1 (create `~/seismic`, activate venv, install requirements, run `fetch_data.py`, copy `starter/pipeline.py`). Inspect `earthquakes_seed.json` with Python or DuckDB.
 2. **Step 1: Raw data profiling.** Profile the seed dataset and create `profile.json` with 9 keys: `total_features`, `max_magnitude`, `min_magnitude`, `tsunami_alert_count`, `max_depth_km`, `min_depth_km`, `min_time_epoch_ms`, `max_time_epoch_ms`, and `noto_peninsula_event_id`. Verify with `--step 1`.
 3. **Step 2: Baseline ingestion contract.** Implement `pipeline.py ingest` with CLI flags (`--api-url`, `--output-dir`, `--state-file`, `--batch-size`). Paginate through events (`limit` and a 1-based `offset`), extract coordinates correctly (`lon = coords[0]`, `lat = coords[1]`, `depth = coords[2]`), store clean records into `<output-dir>/warehouse.duckdb` in a table `events` with at least the columns `event_id` (primary key), `time_utc`, `updated_epoch_ms`, `latitude`, `longitude`, `depth_km`, `magnitude` and `status`, and save `state.json`. Verify with `--step 2`.
-4. **Step 3: Stateful watermarking & crash recovery.** Record the largest committed `updated` timestamp as `high_watermark_epoch_ms`, and on the next run send `updatedafter` (an ISO-8601 UTC time, for example `2024-01-04T11:30:49.415`) so that only new or revised events come back; subtracting one second as overlap is safe because your upsert is idempotent. Use atomic temporary file swap (`.tmp` + `os.replace`) for `state.json`. The checker tests a mid-sync socket disconnection, verifies that the checkpoint is never ahead of the data, locks the warehouse so that a write fails and the checkpoint must not move, and verifies that resuming produces zero duplicates and zero missing rows. Verify with `--step 3`.
+4. **Step 3: Stateful watermarking & crash recovery.** Record the largest committed `updated` timestamp as `high_watermark_epoch_ms`, once, after the last page of the sync is stored, and on the next run send `updatedafter` (an ISO-8601 UTC time, for example `2024-01-04T11:30:49.415`) so that only new or revised events come back; subtracting one second as overlap is safe because your upsert is idempotent. Use atomic temporary file swap (`.tmp` + `os.replace`) for `state.json`. The checker tests a mid-sync socket disconnection (also with an old event on page 1 that was revised very recently), verifies that the checkpoint is never ahead of the data, locks the warehouse so that a write fails and the checkpoint must not move, and verifies that resuming produces zero duplicates and zero missing rows. Verify with `--step 3`.
 5. **Step 4: Network resilience.** Add retry loop with exponential backoff for transient 5xx errors. Inspect the HTTP 429 `Retry-After` header and pause for at least that long (the checker measures the gap between requests). Exit with code `2`, without retrying, on fatal non-retryable 4xx errors. Verify with `--step 4`.
 6. **Step 5: DLQ, CDC upsert & historical backfill.** Validate coordinates (`latitude` in `[-90, 90]`, `longitude` in `[-180, 180]`), non-null `geometry`, non-negative timestamps (`time >= 0`), and non-empty IDs. Route poisoned records to `<output-dir>/dlq/rejected.jsonl`. Upsert updated records in DuckDB without creating duplicate rows. Implement the `backfill` subcommand (`--api-url --output-dir --state-file --start --end --batch-size`), querying the API with `starttime` and `endtime`; it receives `--state-file` only so that the checker can prove you never write it, and an older revision of an event must never overwrite a newer one. Verify with `--step 5` and `--step all`.
 7. **Proof.** When `--step all` passes, run `python3 scripts/prove.py mod-4-2 ~/seismic` to generate your proof code for the course app.
@@ -487,7 +487,7 @@ Simultaneously, a newly deployed upstream seismic sensor in the South Pacific be
 The pipeline was neither transactional nor defensive. It updated its watermark before writes were committed, causing permanent data loss on process termination. It also lacked input schema validation, trusting upstream geographic coordinates blindly without verifying that latitude is strictly bounded between -90 and 90.
 
 ### @fix
-1. **Commit storage before checkpointing:** Write the analytical batch to DuckDB first. Only when the commit succeeds do you advance the watermark and write `state.json`.
+1. **Commit storage before checkpointing:** Write the analytical batch to DuckDB first. Only when every page of the sync is committed do you advance the watermark and write `state.json`.
 2. **Atomic state swaps:** Write `state.json.tmp` and use `os.replace` to prevent corrupted half-written checkpoint files.
 3. **Idempotent upserts:** Deduplicate by `event_id` and `updated_epoch_ms` so re-processing a batch after a crash never introduces duplicate rows.
 4. **Dead-Letter Queue quarantine:** Validate latitude between -90 and 90 and longitude between -180 and 180. Route corrupted coordinates to `dlq/rejected.jsonl` with diagnostic metadata.

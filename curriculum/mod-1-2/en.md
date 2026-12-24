@@ -1184,7 +1184,7 @@ On a real data engineering team, you rarely work alone on the `main` branch. Eve
 **1. Automated Pre-Commit Hooks (`.pre-commit-config.yaml`).** Waiting until code reaches GitHub to discover that you accidentally staged a 200 MB CSV export, left a private API key in a script, or broke Python formatting wastes everyone's time. The `pre-commit` framework runs fast local checks *before* `git commit` is allowed to succeed:
 
 ```yaml
-# .pre-commit-config.yaml — runs automatically on every `git commit`
+# .pre-commit-config.yaml: runs automatically on every `git commit`
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.6.0

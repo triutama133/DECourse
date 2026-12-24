@@ -52,7 +52,7 @@ HINTS = {
     3: [
         "Store high_watermark_epoch_ms in state.json: the largest properties.updated (epoch ms) you have committed. On the next run ask the API only for events updated after it (the updatedafter parameter, ISO-8601 in UTC).",
         "To make state writes crash-safe: write state to state.json.tmp first, then use os.replace(tmp, state.json). Never write state until the batch data is safely committed to DuckDB. A reading overlap of one second before the watermark is harmless because the upsert makes re-reads idempotent.",
-        "If a crash happens mid-run, state.json will point to the previous committed batch. On restart, the upsert logic ensures no duplicate rows are created."
+        "Save the data after every page, but save the watermark only once, after the last page. Pages come in order of event time, so page 1 can hold an old event with a very recent 'updated': a watermark saved after page 1 makes the next run skip all the pages you never read. After a crash, reading pages again is harmless because of the upsert."
     ],
     4: [
         "In your HTTP fetch helper, catch HTTPError. If e.code == 429, inspect e.headers.get('Retry-After'). Sleep float(retry_after) seconds and retry.",
@@ -445,6 +445,33 @@ def step_3(ws, pipe):
         cnt_res = conn.execute("SELECT count(*), count(DISTINCT event_id) FROM events").fetchone()
         conn.close()
         check("warehouse has all 450 events with zero duplicates and zero gaps", cnt_res == (450, 450), f"rows / distinct ids: {cnt_res}; expected (450, 450)")
+    finally:
+        server.stop()
+        shutil.rmtree(test_out, ignore_errors=True)
+
+    # revisions: an OLD event on page 1 was revised after everything else, and the connection drops after page 1
+    revised = copy.deepcopy(raw_feats[:200])
+    revised[10]["properties"]["updated"] = max(f["properties"]["updated"] for f in revised) + 86_400_000
+    server = MockUSGSServer(revised)
+    server.fail_after_pages = 1
+    test_out = ws / "test_run_step3_revised"
+    shutil.rmtree(test_out, ignore_errors=True)
+    state_file = test_out / "state.json"
+    server.start()
+    cmd = [sys.executable, str(pipe), "ingest", "--api-url", server.url, "--output-dir", str(test_out),
+           "--state-file", str(state_file), "--batch-size", "50"]
+    try:
+        run_cmd(cmd)
+        server.fail_after_pages = None
+        rc, _, err = run_cmd(cmd)
+        n = 0
+        if (test_out / "warehouse.duckdb").is_file():
+            conn = duckdb.connect(str(test_out / "warehouse.duckdb"))
+            n = conn.execute("SELECT count(DISTINCT event_id) FROM events").fetchone()[0]
+            conn.close()
+        check("a recently revised event on page 1 does not make the next run skip the unread pages", rc == 0 and n == 200,
+              f"exit {rc}, {n} of 200 events after crash and resume. Pages come in order of event time, not of 'updated': "
+              f"save the watermark only after the LAST page of a sync. {err[-200:]}")
     finally:
         server.stop()
         shutil.rmtree(test_out, ignore_errors=True)

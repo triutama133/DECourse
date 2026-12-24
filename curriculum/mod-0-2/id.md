@@ -300,7 +300,7 @@ Data datang dalam beberapa format file. Mengetahui jebakannya menghemat berjam-j
 @teacher Pakai modul `csv` Python untuk file CSV, jangan pernah `split(",")`.
 :::
 
-**CSV** (comma-separated values) adalah format pertukaran paling umum dan paling tidak andal. Ia tidak punya tipe: semua nilai adalah teks, sehingga `007`, `7`, dan `"7"` tidak bisa dibedakan sampai Anda memutuskan. Ia tidak punya standar untuk tanggal, pemisah desimal, tanda kutip, atau encoding; nama pelanggan yang mengandung koma atau baris baru merusak parsing yang naif. Selalu pakai parser CSV yang benar (modul `csv` Python), jangan pernah `line.split(",")`, dan selalu tentukan encoding (biasanya UTF-8).
+**CSV** (comma-separated values) adalah format pertukaran paling umum dan paling tidak andal. Ia tidak punya tipe: semua nilai adalah teks, sehingga tidak ada petunjuk di dalam file apakah `007` adalah angka 7 atau kode yang nolnya penting: Anda yang memutuskan. Ia tidak punya standar untuk tanggal, pemisah desimal, tanda kutip, atau encoding; nama pelanggan yang mengandung koma atau baris baru merusak parsing yang naif. Selalu pakai parser CSV yang benar (modul `csv` Python), jangan pernah `line.split(",")`, dan selalu tentukan encoding (biasanya UTF-8).
 
 **JSON** dan **NDJSON**. JSON menggambarkan data bersarang sebagai pasangan kunci-nilai, misalnya, `{"order_id": 4821, "total": 150000, "paid": true, "coupon": null}`, dan punya tipe dasar (string, angka, boolean, `null`, yang menjadi `None` di Python). NDJSON (newline-delimited JSON) menaruh satu objek JSON per baris, sehingga Anda bisa memproses file raksasa baris demi baris tanpa memuat semuanya. Event klik dan log biasanya memakai NDJSON. Waspadai field yang kadang tidak ada dan angka yang datang sebagai string.
 

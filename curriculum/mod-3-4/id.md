@@ -572,7 +572,7 @@ Lompatan dari memori ke object storage adalah faktor ratusan ribu kali. Itulah s
 ### 2. Biaya jaringan
 Di dalam satu *availability zone* (AZ: satu pusat data di dalam region), lalu lintas antar-mesin biasanya gratis. Di luar itu, di AWS dengan harga daftar (cek halaman harga terbaru; cloud lain mirip):
 
-- **Antar-zone di region yang sama:** $0,01 per GB ditagih di setiap sisi, jadi $0,02 untuk setiap GB yang menyeberang. Klaster yang tersebar di tiga zone dan melakukan shuffle 50 TB sehari mengirim sekitar dua pertiganya ke zone lain: 33.000 GB × $0,02 ≈ **$667 sehari, sekitar $20.000 sebulan**, hanya untuk memindahkan data.
+- **Antar-zone di region yang sama:** $0,01 per GB ditagih di setiap sisi, jadi $0,02 untuk setiap GB yang menyeberang. Klaster yang tersebar di tiga zone dan melakukan shuffle 50 TB sehari mengirim sekitar dua pertiganya ke zone lain: 33.333 GB × $0,02 ≈ **$667 sehari, sekitar $20.000 sebulan**, hanya untuk memindahkan data.
 - **Antar-region, atau keluar ke internet:** sekitar $0,02 sampai $0,09 per GB. Tempatkan komputasi di region yang sama dengan storage-nya. Ini disebut *data gravity*: data mahal untuk dipindahkan, jadi pekerjaanlah yang mendatangi data.
 - **NAT gateway:** (Network Address Translation: gerbang agar server di subnet privat bisa mengirim request keluar tanpa membuka akses masuk dari internet) lalu lintas dari mesin privat ke S3 melalui NAT gateway membayar biaya pemrosesan $0,045 per GB. *S3 gateway endpoint* mengirim lalu lintas yang sama secara gratis.
 
@@ -617,7 +617,7 @@ Gagasan dari bab 3 buku ini muncul di setiap wawancara system design, dan masing
 lalu lintas dalam satu region selalu gratis
 shuffle hanya ditagih pada hari pertama
 @why
-Lalu lintas antar zona berbiaya (di pelajaran $0,02 per GB yang melintas). 33.000 GB pada tarif itu adalah biaya harian nyata yang tidak ditunjukkan rencana query mana pun. Jaga job yang banyak berkomunikasi lintas zona (chatty) di satu zona bila bisa.
+Lalu lintas antar zona berbiaya (di pelajaran $0,02 per GB yang melintas). 33.333 GB pada tarif itu adalah biaya harian nyata yang tidak ditunjukkan rencana query mana pun. Jaga job yang banyak berkomunikasi lintas zona (chatty) di satu zona bila bisa.
 :::
 
 ## @part Opsional: terapkan sungguhan
@@ -725,7 +725,7 @@ Verifikasi terhadap kode referensi: tambahkan prefix `LAB_DIR=reference`. Penguj
 
 ## @chaos Query sebelas jam yang membakar anggaran
 ### @scenario
-Waktu menunjukkan Jumat pukul 22:30 malam. Seorang analis dari divisi marketing menjalankan query eksploratif di data warehouse untuk mencari pelanggan yang membeli dua varian produk secara bersamaan. Karena terburu-buru ingin pulang, ia menggabungkan (join) tabel transaksi pesanan ke dirinya sendiri tanpa menyertakan klausul kondisi join (terjadi Cartesian cross product). Data warehouse bersama yang digunakan memiliki ukuran kapasitas besar, tidak memiliki konfigurasi batas waktu statement timeout, dan durasi auto-suspend disetel ke 1 jam. Query tersebut tidak mengalami error. Ia berjalan membakar komputasi sepanjang malam, berlanjut sepanjang hari Sabtu hingga Sabtu malam, berjalan nonstop selama 11 jam dan membaca 40 TB data.
+Waktu menunjukkan Jumat pukul 22:30 malam. Seorang analis dari divisi marketing menjalankan query eksploratif di data warehouse untuk mencari pelanggan yang membeli dua varian produk secara bersamaan. Karena terburu-buru ingin pulang, ia menggabungkan (join) tabel transaksi pesanan ke dirinya sendiri tanpa menyertakan klausul kondisi join (terjadi Cartesian cross product). Data warehouse bersama yang digunakan memiliki ukuran kapasitas besar, tidak memiliki konfigurasi batas waktu statement timeout, dan durasi auto-suspend disetel ke 1 jam. Query tersebut tidak mengalami error. Ia berjalan membakar komputasi sepanjang malam hingga Sabtu pagi, nonstop selama 11 jam dan membaca 40 TB data.
 
 Tidak ada yang menyadarinya: dashboard analitik harian tetap terbuka normal karena ukuran warehouse cukup besar untuk mengeksekusi query lain di samping query monster tersebut. Pada hari Senin pagi, tim finance terkejut melihat tagihan mingguan cloud dan menanyakan mengapa biaya platform data selama satu akhir pekan melampaui total biaya dua minggu sebelumnya. Pada model simulasi lab, query ini menelan biaya $33 pada warehouse 1-kredit; namun pada warehouse enterprise 16-kredit, 11 jam tersebut membakar biaya $528, dan pada serverless engine berbasis scan data, pembacaan 40 TB menelan tambahan ratusan dolar.
 
@@ -814,9 +814,9 @@ Biaya infrastruktur adalah metrik produksi. Pasang pembatas otomatis di dalam ko
 - [ ] Sekitar $1.000, karena setiap gigabyte shuffle ditagih
 - [ ] Gratis, karena lalu lintas di dalam satu region selalu tidak dikenai biaya
 - [ ] Sekitar $0,67, karena biayanya ditagih per terabyte, bukan per gigabyte
-- [x] Sekitar $667, dari 33.000 GB × $0,02 untuk lalu lintas antar-zone
+- [x] Sekitar $667, dari 33.333 GB × $0,02 untuk lalu lintas antar-zone
 
-> Hanya lalu lintas yang keluar dari sebuah zone yang ditagih: dua pertiga dari 50.000 GB kira-kira 33.000 GB, dikali $0,02. Itu sekitar $20.000 sebulan hanya untuk memindahkan data.
+> Hanya lalu lintas yang keluar dari sebuah zone yang ditagih: dua pertiga dari 50.000 GB kira-kira 33.333 GB, dikali $0,02. Itu sekitar $20.000 sebulan hanya untuk memindahkan data.
 
 ### Keputusan mana yang paling mudah dibatalkan kemudian?
 - [ ] Menaruh seluruh logika bisnis di stored procedure milik satu vendor

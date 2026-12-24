@@ -38,6 +38,7 @@ def run_ingest(args):
     # TODO Step 3: Implement watermark-based state persistence in args.state_file.
     #              Ensure atomic write (write to .tmp and replace) so crash mid-sync never corrupts state.
     #              high_watermark_epoch_ms = the largest properties.updated you have COMMITTED; resume with the updatedafter parameter.
+    #              Save it once, after the LAST page: pages come in order of event time, not of 'updated'.
     # TODO Step 4: Add HTTP retry loop with exponential backoff on HTTP 429 (Retry-After) and 5xx.
     #              On fatal HTTP 400 or auth error, exit with code 2.
     # TODO Step 5: Route invalid records (bad coords, missing ID, invalid time) to <args.output_dir>/dlq/rejected.jsonl.

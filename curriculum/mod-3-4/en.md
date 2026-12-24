@@ -573,7 +573,7 @@ The jump from memory to object storage is a factor of hundreds of thousands. Tha
 ### 2. Network charges
 Inside one *availability zone* (AZ: one data centre within a region), traffic between machines is normally free. Beyond that, on AWS at list prices (check the current pricing page; other clouds are similar):
 
-- **Between zones in the same region:** $0.01 per GB charged on each side, so $0.02 for every GB that crosses. A cluster spread over three zones that shuffles 50 TB a day sends about two thirds of it to another zone: 33,000 GB × $0.02 ≈ **$667 a day, about $20,000 a month**, just for moving data.
+- **Between zones in the same region:** $0.01 per GB charged on each side, so $0.02 for every GB that crosses. A cluster spread over three zones that shuffles 50 TB a day sends about two thirds of it to another zone: 33,333 GB × $0.02 ≈ **$667 a day, about $20,000 a month**, just for moving data.
 - **Between regions, or out to the internet:** about $0.02 to $0.09 per GB. Keep compute in the same region as its storage. This is called *data gravity*: data is expensive to move, so the work goes to the data.
 - **NAT gateway:** (Network Address Translation: lets servers in a private subnet open outbound requests without letting anyone on the internet initiate inbound connections) traffic from private machines to S3 through a NAT gateway pays a $0.045 per GB processing fee. An *S3 gateway endpoint* sends the same traffic for free.
 
@@ -618,7 +618,7 @@ These ideas from chapter 3 of the book come up in every system design interview,
 traffic inside a single region is always free
 shuffles are billed only on the first day
 @why
-Traffic between zones costs money (in the lesson $0.02 per GB crossing). 33,000 GB at that rate is a real daily cost that no query plan shows. Keep chatty jobs inside one zone when you can.
+Traffic between zones costs money (in the lesson $0.02 per GB crossing). 33,333 GB at that rate is a real daily cost that no query plan shows. Keep chatty jobs inside one zone when you can.
 :::
 
 ## @part Optional: apply it for real
@@ -726,7 +726,7 @@ Known-good run: prefix with `LAB_DIR=reference`. The Terraform tests are skipped
 
 ## @chaos The eleven-hour query
 ### @scenario
-It is Friday, 22:30. An analyst in marketing starts an exploratory query to find customers who bought two products together. In the rush to get home they join the orders table to itself without a join condition. The shared warehouse is large, has no statement timeout, and its auto-suspend is set to one hour. The query does not fail. It runs all night, all Saturday and into Saturday evening, for 11 hours, scanning 40 TB.
+It is Friday, 22:30. An analyst in marketing starts an exploratory query to find customers who bought two products together. In the rush to get home they join the orders table to itself without a join condition. The shared warehouse is large, has no statement timeout, and its auto-suspend is set to one hour. The query does not fail. It runs all night and into Saturday morning, for 11 hours, scanning 40 TB.
 
 Nobody notices: the dashboards still load, because the warehouse is large enough to run them next to the monster. On Monday the finance team sees the weekly invoice, and asks why the data platform cost more over one weekend than in the previous two weeks combined. In the lab's scale model the query costs $33 on a 1-credit warehouse. On a 16-credit warehouse, the same 11 hours cost $528, and on a scan-priced engine, 40 TB at a few dollars per TB is hundreds of dollars more.
 
@@ -815,9 +815,9 @@ Cost is a production metric. Put automatic limits in code, forecast spend daily,
 - [ ] About $1,000, because every gigabyte of the shuffle is charged
 - [ ] Nothing, because traffic inside one region is always free of charge
 - [ ] About $0.67, because the fee is charged per terabyte, not per gigabyte
-- [x] About $667, from 33,000 GB × $0.02 for the traffic crossing a zone
+- [x] About $667, from 33,333 GB × $0.02 for the traffic crossing a zone
 
-> Only traffic that leaves a zone is billed: two thirds of 50,000 GB is about 33,000 GB, times $0.02. That is about $20,000 a month for moving data alone.
+> Only traffic that leaves a zone is billed: two thirds of 50,000 GB is about 33,333 GB, times $0.02. That is about $20,000 a month for moving data alone.
 
 ### Which of these decisions is the easiest to undo later?
 - [ ] Putting all business logic in one vendor's stored procedures

@@ -410,7 +410,7 @@ Model data adalah kode program dan wajib memiliki rangkaian pengujian otomatis (
 - **Verifikasi logika bisnis independen**: lab ini menghitung omset per tier saat transaksi berlangsung menggunakan kalkulasi terpisah dalam bahasa Python dan membandingkan hasilnya dengan output query SQL; dua implementasi berbeda yang menghasilkan angka identik adalah bukti keandalan arsitektur.
 
 :::talk Tes yang akan menangkapnya
-@teacher Tabel fakta baru termuat dengan baik, semua tes hijau, namun pendapatan 21% terlalu tinggi. Penyebabnya adalah join ke dimensi pelanggan yang punya beberapa versi per pelanggan. Sumbernya punya 7.123 baris pesanan; tabel faktanya punya 8.584 baris.
+@teacher Tabel fakta baru termuat dengan baik, semua tes hijau, namun pendapatan 20% terlalu tinggi. Penyebabnya adalah join ke dimensi pelanggan yang punya beberapa versi per pelanggan. Sumbernya punya 7.123 baris pesanan; tabel faktanya punya 8.552 baris.
 @ask Tes sederhana apa yang akan menangkapnya pada hari pertama?
 @choice Tes bahwa tidak ada kolom yang berisi NULL | Tidak ada yang NULL dalam cerita ini: barisnya terduplikasi, bukan kosong. Coba lagi.
 @choice * Tes rekonsiliasi: tabel fakta harus punya jumlah baris (dan total) yang sama dengan sumbernya | Betul. Jumlah baris dan total pendapatan yang dibandingkan dengan sumber langsung mengungkap fan-out. Pasangkan dengan tes keunikan pada grain yang dinyatakan.

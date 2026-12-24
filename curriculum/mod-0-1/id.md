@@ -648,18 +648,18 @@ Terakhir, **latih siklusnya** sampai otomatis: buat perubahan kecil, jalankan, l
 > Saatnya membuktikan seluruh bengkel kerja Anda berfungsi:
 > 1. Pastikan Anda berada di `~/kopiku` dengan virtual environment aktif: `cd ~/kopiku && source venv/bin/activate`
 > 2. Beri tahu shell di mana Anda meng-clone kursus ini (ubah path ke folder ANDA): `export COURSE=~/projects/DECourse` (folder dari Mulai di sini, langkah 3; `export` hanya berlaku di jendela terminal ini)
-> 3. Salin generator dan buat datanya: `cp $COURSE/labs/shared/shopgen.py . && python3 shopgen.py --out data`
-> 4. Salin starter skrip: `cp $COURSE/labs/mod-0-1/starter/summarize.py .`
+> 3. Salin generator dan buat datanya: `cp "$COURSE/labs/shared/shopgen.py" . && python3 shopgen.py --out data`
+> 4. Salin starter skrip: `cp "$COURSE/labs/mod-0-1/starter/summarize.py" .`
 > 5. Buka `summarize.py` di editor Anda lalu implementasikan: hitung setiap `order_id` satu kali saja (buang baris duplikat), ubah status menjadi huruf kecil tanpa spasi di tepi, dan cetak satu baris terurut per status dengan format `"<status> <count>"`.
 > 6. Commit skrip dan generator, lalu catat dependensi: `git add shopgen.py summarize.py && git commit -m "feat: count orders by status"` dan `python -m pip freeze > requirements.txt && git add requirements.txt && git commit -m "chore: freeze requirements"`
-> 7. Jalankan pemeriksa otomatis dari repositori kursus: `python3 $COURSE/labs/mod-0-1/check.py ~/kopiku`
+> 7. Jalankan pemeriksa otomatis dari repositori kursus: `python3 "$COURSE/labs/mod-0-1/check.py" ~/kopiku`
 > Jika ke-16 pemeriksaan PASS, selamat! Anda resmi memiliki lingkungan kerja data engineer profesional (di Lab di bawah, lewati Langkah 1–5 dan langsung lompat ke Langkah 6–7).
 
 ## @lab Lab: bangun workspace KopiKu Anda
 Buat folder proyek yang akan Anda pakai di sisa kursus ini, dan buktikan ia disiapkan dengan benar lewat pemeriksa otomatis. Workspace Anda butuh lingkungan terisolasi, riwayat Git dengan commit yang masuk akal, `.gitignore` yang melindungi Anda, dan skrip kecil yang menghitung pesanan per status.
 
 ### @steps
-> **Sudah mengikuti Jeda Praktik 4–7 di `~/kopiku`?** **Lewati Langkah 1–5**: **jangan** jalankan ulang `cp $COURSE/labs/mod-0-1/starter/summarize.py .` karena itu akan menimpa skrip Anda yang sudah selesai! Langsung lompat ke **Langkah 6** (`check.py`) dan **Langkah 7** (venv kursus + `prove.py`).
+> **Sudah mengikuti Jeda Praktik 4–7 di `~/kopiku`?** **Lewati Langkah 1–5**: **jangan** jalankan ulang `cp "$COURSE/labs/mod-0-1/starter/summarize.py" .` karena itu akan menimpa skrip Anda yang sudah selesai! Langsung lompat ke **Langkah 6** (`check.py`) dan **Langkah 7** (venv kursus + `prove.py`).
 
 1. Buat folder dan masuk ke dalamnya:
 
@@ -682,11 +682,11 @@ git commit -m "Start project with a .gitignore"
 
 ```bash
 export COURSE=~/projects/DECourse
-cp $COURSE/labs/shared/shopgen.py .
+cp "$COURSE/labs/shared/shopgen.py" .
 python3 shopgen.py --out data
 ```
 
-4. Salin skrip starter ke proyek Anda dengan `cp $COURSE/labs/mod-0-1/starter/summarize.py .` (**jangan jalankan `cp` ini jika Anda sudah menyelesaikan `summarize.py` di Jeda Praktik 7**, agar tidak menimpa kode Anda), buka di editor, lalu implementasikan. Ia harus menghitung setiap `order_id` sekali dan mengelompokkan menurut status huruf kecil. Coba jalankan, dan bandingkan dengan one-liner terminal dari pelajaran (ingat one-liner itu menghitung ganda duplikat, jadi angkanya akan sedikit berbeda: itulah intinya):
+4. Salin skrip starter ke proyek Anda dengan `cp "$COURSE/labs/mod-0-1/starter/summarize.py" .` (**jangan jalankan `cp` ini jika Anda sudah menyelesaikan `summarize.py` di Jeda Praktik 7**, agar tidak menimpa kode Anda), buka di editor, lalu implementasikan. Ia harus menghitung setiap `order_id` sekali dan mengelompokkan menurut status huruf kecil. Coba jalankan, dan bandingkan dengan one-liner terminal dari pelajaran (ingat one-liner itu menghitung ganda duplikat, jadi angkanya akan sedikit berbeda: itulah intinya):
 
 ```bash
 python3 summarize.py data/orders.csv
@@ -705,7 +705,7 @@ git commit -m "Record dependencies in requirements.txt"
 6. Jalankan pemeriksa dan perbaiki apa pun yang dilaporkan:
 
 ```bash
-python3 $COURSE/labs/mod-0-1/check.py ~/kopiku
+python3 "$COURSE/labs/mod-0-1/check.py" ~/kopiku
 ```
 
 7. **Siapkan untuk Modul 0.2 dan buktikan workspace Anda.** Keluar dulu dari venv `~/kopiku` dengan `deactivate`, lalu buat virtual environment bersama untuk folder kursus (`$COURSE`) satu kali saja, pasang `pytest` (Modul 0.2 langsung memakainya setelah ini; jika tadi Anda baru mencoba `Lab 0.0` di pratinjau browser, jalankan juga `pytest labs/mod-0-0/test_lab.py -v` di sini), lalu buat kode bukti Modul 0.1 Anda:

@@ -414,7 +414,7 @@ t_env.execute_sql("""
 ```
 
 **3. Stream-to-Table Lookup Joins vs. Stream-to-Stream Interval Joins.**
-- **Stream-to-Table Join (Enrichment):** Joining a live stream of `orders` against a slowly changing `dim_store` table. Only the stream side is buffered; the table side is looked up in memory or broadcast state.
+- **Stream-to-Table Join (Enrichment):** Joining a live stream of `orders` against a slowly changing `dim_store` table. The **table** is what the job keeps (in memory or broadcast state). Each order looks its store up once and moves on, so the stream itself does not have to be buffered.
 - **Stream-to-Stream Interval Join:** Joining a live stream of `ad_impressions` with a live stream of `ad_clicks` that arrive up to 30 minutes later. **Both streams must be buffered in RocksDB state**, and you **must** define an explicit time-bound interval (`ON click.imp_id = imp.imp_id AND click.ts BETWEEN imp.ts AND imp.ts + INTERVAL '30' MINUTE`) plus watermarks on *both* streams; otherwise Flink/Spark must keep every impression in state forever and will crash with an Out-Of-Memory (OOM) error!
 
 **4. Real-Time OLAP Serving Engines (`ClickHouse`, `Apache Pinot`, `Apache Druid`, `StarRocks`).**

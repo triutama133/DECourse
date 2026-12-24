@@ -582,12 +582,26 @@ dbt build --profiles-dir .
 ```
 
    Pastikan seluruh tes berstatus PASS dengan tepat satu peringatan WARN untuk pelanggan yatim.
-6. Simulasikan pemuatan batch kedua dan jalankan build kembali. Pertama, query dan catat angka pada `fct_daily_revenue` (misalnya untuk `2026-01-25` dan `2026-01-31`), baru jalankan rebuild penuh (`dbt run --select fct_daily_revenue --full-refresh --profiles-dir .`, yang menimpa tabel di tempat) dan pastikan angkanya tetap identik tanpa selisih:
+6. Simulasikan pemuatan berikutnya. Pertama, lihat angka yang Anda punya sekarang, masih di dalam `labs/mod-2-3/kopiku_dbt/`:
+
+```bash
+python3 -c "import duckdb, os; duckdb.connect(os.environ['KOPIKU_DB']).sql(\"select order_date, orders, revenue_idr from fct_daily_revenue where order_date in ('2026-01-25', '2026-01-31') order by 1\").show()"
+```
+
+   Seharusnya Anda melihat satu baris: 25 Januari dengan `106` pesanan dan `39370000`. Sekarang muat batch kedua, jalankan build lagi, lalu jalankan query yang sama sekali lagi:
 
 ```bash
 python3 ../load_raw.py ../../../data $KOPIKU_DB --next
 dbt build --profiles-dir .
 ```
+
+   Tanggal 25 sekarang harus menunjukkan `86` pesanan dan `32585000` (refund dan pembatalan yang terlambat sudah masuk), dan 31 Januari muncul dengan `50` pesanan dan `6225000`. Jika tanggal 25 masih 106, watermark Anda melewatkan perubahan yang terlambat. Terakhir, buktikan dengan membangun ulang dari nol, lalu jalankan query itu untuk ketiga kalinya:
+
+```bash
+dbt run --select fct_daily_revenue --full-refresh --profiles-dir .
+```
+
+   Angkanya tidak boleh berubah: tabel inkremental Anda sama dengan perhitungan ulang penuh.
 
 7. Kembali ke folder kursus lalu jalankan rangkaian pengujian otomatis pytest yang akan menguji seluruh skenario di atas di dalam database isolasi sementara yang bersih:
 

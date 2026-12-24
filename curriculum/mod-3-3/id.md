@@ -417,7 +417,7 @@ t_env.execute_sql("""
 ```
 
 **3. Stream-to-Table Lookup Join vs. Stream-to-Stream Interval Join.**
-- **Stream-to-Table Join (Pengayaan):** Menggabungkan aliran langsung `orders` dengan tabel dimensi `dim_store`. Hanya sisi stream yang di-buffer; tabel dimensi cukup dicari di memori atau broadcast state.
+- **Stream-to-Table Join (Pengayaan):** Menggabungkan aliran langsung `orders` dengan tabel dimensi `dim_store`. Yang disimpan job adalah **tabelnya** (di memori atau broadcast state). Setiap order mencari tokonya satu kali lalu lanjut, jadi stream-nya sendiri tidak perlu di-buffer.
 - **Stream-to-Stream Interval Join:** Menggabungkan aliran langsung `ad_impressions` dengan aliran langsung `ad_clicks` yang bisa datang hingga 30 menit kemudian. **Kedua stream wajib disimpan di state RocksDB**, dan Anda **wajib** menetapkan batas interval waktu eksplisit (`ON click.imp_id = imp.imp_id AND click.ts BETWEEN imp.ts AND imp.ts + INTERVAL '30' MINUTE`) ditambah watermark pada *kedua* stream; jika tidak, Flink/Spark harus menyimpan seluruh impresi selamanya di RAM hingga crash karena Out-Of-Memory (OOM)!
 
 **4. Mesin Serving Real-Time OLAP (`ClickHouse`, `Apache Pinot`, `Apache Druid`, `StarRocks`).**

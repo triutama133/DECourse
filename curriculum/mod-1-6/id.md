@@ -598,13 +598,13 @@ Bab 7 *Fundamentals of Data Engineering* mendaftar cara-cara data sampai ke sebu
 >
 > **Seharusnya Anda melihat:** pesanan `PO-2026-0042` bertanggal `20260115` dengan tiga baris, `BEAN-ARABICA-1KG` `1700000`, `CUP-PAPER-12OZ` `60000`, dan `MILK-OAT-CASE` `1200000`, total `2960000`, dan kedua pemeriksaan lulus (`3` baris, `7` segmen). File yang rusak tetap bisa di-parse tanpa error, tetapi baris gelas hilang: `2` baris ditemukan padahal `CTT` bilang `3`, dan `6` segmen padahal `SE` bilang `7`. Tanpa pemeriksaan itu Anda akan memuat pesanan senilai `2900000` dan tidak ada yang tahu.
 
-:::ask Dalam file EDI, `PO*1001*20260105~` adalah satu segmen. Apa fungsi `*` dan `~`?
+:::ask Dalam file EDI, `PO1*1*20*BG*85000~` adalah satu segmen. Apa fungsi `*` dan `~`?
 @options
 * `*` memisahkan elemen; `~` mengakhiri segmen
 `*` mengakhiri segmen; `~` memisahkan elemen-elemennya
 keduanya komentar yang diabaikan pembaca
 @why
-EDI adalah teks yang terdiri dari segmen yang berakhir dengan `~`, dengan elemen dipisahkan `*`. Elemen pertama menyebut jenis segmen, di sini purchase order.
+EDI adalah teks yang terdiri dari segmen yang berakhir dengan `~`, dengan elemen dipisahkan `*`. Elemen pertama menyebut jenis segmen: `PO1` adalah satu baris pesanan, di sini 20 karung seharga 85.000 per karung.
 :::
 
 ## @lesson Alat alur visual: Apache NiFi, Talend, dan SSIS {optional}

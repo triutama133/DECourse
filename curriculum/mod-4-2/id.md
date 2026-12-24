@@ -84,7 +84,7 @@ GeoJSON Feature Collection
     │   ├── time: 1704093009476     <-- Waktu kejadian dalam epoch ms (UTC)
     │   ├── updated: 1791612789213  <-- Waktu revisi dalam epoch ms (UTC)
     │   ├── status: "reviewed"      <-- "automatic" vs "reviewed"
-    │   ├── tsunami: 1              <-- 1 jika ada peringatan tsunami, 0 jika tidak
+    │   ├── tsunami: 1              <-- 1 untuk gempa besar di wilayah laut, selain itu 0 (bukan bukti ada tsunami)
     │   ├── sig: 2376               <-- Tingkat signifikansi
     │   └── type: "earthquake"
     └── geometry:
@@ -199,7 +199,7 @@ Atau kebalikannya:
 
 ### Solusi Desain yang Tepat:
 1. **Tulis data ke penyimpanan analitis terlebih dahulu.**
-2. **Perbarui nilai watermark di memori hanya setelah penulisan data berhasil.**
+2. **Majukan watermark hanya setelah seluruh sinkronisasi selesai.** Simpan data setiap halaman saat itu juga, tetapi tahan watermark baru di memori sampai halaman **terakhir** tersimpan. Alasannya mudah terlewat: API mengembalikan halaman menurut `time` kejadian, sedangkan watermark Anda mengikuti `updated`. Halaman 1 bisa berisi gempa lama yang baru direvisi kemarin. Jika `updated` itu Anda simpan setelah halaman 1 lalu terjadi crash, run berikutnya hanya meminta perubahan setelah kemarin, dan semua halaman yang belum terbaca terlewat **selamanya**. Terukur pada file seed: crash setelah 100 dari 513 event akan menghilangkan 413 sisanya. Jika Anda menunggu sampai akhir, crash hanya berarti membaca ulang beberapa halaman, dan upsert membuatnya tidak berbahaya.
 3. **Tulis berkas `state.json` melalui pola atomic rename:**
    ```python
    tmp_file = state_path.with_name(state_path.name + ".tmp")  # state.json.tmp
@@ -220,13 +220,13 @@ Checkpoint hanya boleh menggambarkan data yang tersimpan dengan aman. Crash di a
 
 > 💡 **Jeda Praktik 3 (Langkah 3: Watermarking Stateful & Atomic Crash Recovery):**
 > 1. Buka file `pipeline.py` di workspace Anda menggunakan teks editor.
-> 2. Implementasikan pelacakan `high_watermark_epoch_ms` berbasis timestamp `updated` terbesar yang telah di-commit, kirim parameter query `updatedafter` sebagai **string ISO-8601 UTC** (misalnya `2024-01-04T13:50:49Z`, bukan angka epoch ms) pada pemanggilan berikutnya, dan amankan penulisan `state.json` via atomic rename (`state.json.tmp` + `os.replace`).
+> 2. Implementasikan pelacakan `high_watermark_epoch_ms` berbasis timestamp `updated` terbesar yang telah di-commit (disimpan satu kali, setelah halaman terakhir sinkronisasi), kirim parameter query `updatedafter` sebagai **string ISO-8601 UTC** (misalnya `2024-01-04T13:50:49Z`, bukan angka epoch ms) pada pemanggilan berikutnya, dan amankan penulisan `state.json` via atomic rename (`state.json.tmp` + `os.replace`).
 > 3. Jalankan pemeriksaan langkah 3 di terminal:
 >    `python3 labs/mod-4-2/check.py ~/seismic --step 3`
 > 4. **Indikator Sukses:** Seluruh pengujian langkah 3 berstatus `PASS`, memvalidasi bahwa pemutusan koneksi soket di tengah jalan tidak merusak watermark dan eksekusi lanjutan menghasilkan nol data hilang serta nol duplikasi.
 
 :::drill python Watermark tidak pernah mundur
-Setelah tiap halaman, pipeline menyimpan waktu `updated` terbesar yang sudah **di-commit**. Tulis `next_watermark(current, updated_values)`: `current` adalah angka tersimpan (atau `None` pada run pertama) dan `updated_values` adalah daftar angka `updated` yang baru di-commit. Kembalikan watermark baru: yang terbesar dari semuanya, tidak pernah lebih rendah dari `current`.
+Selama membaca halaman, pipeline mengingat waktu `updated` terbesar yang sudah **di-commit**, dan menyimpan angka itu saat sinkronisasi selesai. Tulis `next_watermark(current, updated_values)`: `current` adalah angka tersimpan (atau `None` pada run pertama) dan `updated_values` adalah daftar angka `updated` yang baru di-commit. Kembalikan watermark baru: yang terbesar dari semuanya, tidak pernah lebih rendah dari `current`.
 @starter
 # tulis fungsi Anda di bawah baris ini
 
@@ -309,7 +309,7 @@ Kesalahan umum pemula adalah mengeksekusi panggilan HTTP tanpa menyertakan batas
 ulangi seketika tanpa jeda, secepat mungkin
 menyerah dan langsung menggagalkan run
 @why
-429 berarti "Anda meminta terlalu cepat", kegagalan sementara. Hormati `Retry-After`, tambahkan jitter agar banyak klien tidak kembali pada saat yang sama, dan batasi percobaan. Error seri-400 seperti 404 tidak sementara: mengulang tidak pernah memperbaikinya.
+429 berarti "Anda meminta terlalu cepat", kegagalan sementara. Hormati `Retry-After`, tambahkan jitter agar banyak klien tidak kembali pada saat yang sama, dan batasi percobaan. Sebagian besar error 4xx lain, seperti 404, tidak sementara: mengulang tidak pernah memperbaikinya.
 :::
 
 > 💡 **Jeda Praktik 4 (Langkah 4: Ketahanan Jaringan: HTTP 429 Rate-Limits & 5xx Backoff):**
@@ -350,11 +350,11 @@ Tanpa jitter, klien yang gagal bersama akan mencoba ulang bersama dan menghantam
 
 ## @lesson Dead-Letter Queue (DLQ) & Backfill Historis
 :::talk Backfill dan watermark
-@teacher Pipeline gempa Anda mengingat sebuah high-watermark: waktu kejadian terbaru yang telah dimuat. Seseorang menemukan celah pada data tahun lalu dan memulai backfill yang memuat ulang bulan Maret tahun lalu. Ia berjalan satu jam lalu selesai.
+@teacher Pipeline gempa Anda mengingat sebuah high-watermark: waktu `updated` terbaru yang telah dimuat. Seseorang menemukan celah pada data tahun lalu dan memulai backfill yang memuat ulang bulan Maret tahun lalu. Ia berjalan satu jam lalu selesai.
 @ask Apa yang harus dilakukan backfill terhadap watermark produksi?
 @choice Memundurkannya ke Maret, karena itulah data terbaru yang dimuatnya | Maka putaran inkremental besok akan mulai dari Maret lalu dan memuat ulang setahun data. Coba lagi.
 @choice * Membiarkannya: backfill memperbaiki masa lalu, ia tidak boleh mengubah titik lanjut pipeline yang hidup | Betul. Putaran inkremental terus memajukan watermark. Backfill adalah pekerjaan terpisah dan terbatas atas rentang di masa lalu, dan ia tidak boleh mengganggu state pipeline yang hidup.
-@choice Memindahkannya ke akhir rentang backfill | Itu masih di masa lalu. Pipeline yang hidup akan melewati semua yang ada setelah Maret. Coba lagi.
+@choice Memindahkannya ke akhir rentang backfill | Itu masih di masa lalu: run besok akan mengambil ulang semuanya sejak Maret. Coba lagi.
 @teacher Dua jenis putaran, dua jenis state: putaran inkremental memiliki watermark, dan backfill tidak pernah menyentuhnya.
 :::
 
@@ -442,7 +442,7 @@ Bangun `pipeline.py` dan `profile.json` di workspace Anda sendiri, langkah demi 
 1. **Setup.** Ikuti petunjuk setup di Materi 1 (buat folder `~/seismic`, aktifkan venv, instal requirements, jalankan `fetch_data.py`, salin `starter/pipeline.py`). Periksa berkas `earthquakes_seed.json` dengan Python atau DuckDB.
 2. **Langkah 1: Profiling data mentah.** Analisis dataset mentah dan buat `profile.json` dengan 9 nilai kunci: `total_features`, `max_magnitude`, `min_magnitude`, `tsunami_alert_count`, `max_depth_km`, `min_depth_km`, `min_time_epoch_ms`, `max_time_epoch_ms`, dan `noto_peninsula_event_id`. Periksa dengan `--step 1`.
 3. **Langkah 2: Kontrak ingesti baseline.** Implementasikan subperintah `pipeline.py ingest` dengan argumen CLI (`--api-url`, `--output-dir`, `--state-file`, `--batch-size`). Lakukan paginasi (`limit` dan `offset` berbasis 1), ekstrak koordinat dengan benar (`lon = coords[0]`, `lat = coords[1]`, `depth = coords[2]`), simpan data bersih ke `<output-dir>/warehouse.duckdb` dalam tabel `events` dengan minimal kolom `event_id` (primary key), `time_utc`, `updated_epoch_ms`, `latitude`, `longitude`, `depth_km`, `magnitude`, dan `status`, lalu simpan `state.json`. Periksa dengan `--step 2`.
-4. **Langkah 3: Watermarking stateful & pemulihan crash.** Catat timestamp `updated` terbesar yang sudah di-commit sebagai `high_watermark_epoch_ms`, dan pada eksekusi berikutnya kirim `updatedafter` (waktu ISO-8601 UTC, misalnya `2024-01-04T11:30:49.415`) agar hanya event baru atau yang direvisi yang kembali; mengurangi satu detik sebagai tumpang tindih aman karena upsert Anda idempoten. Gunakan penulisan file sementara atomik (`.tmp` + `os.replace`) untuk `state.json`. Pemeriksa menyimulasikan pemutusan soket di tengah jalan, memastikan checkpoint tidak pernah mendahului data, mengunci warehouse agar penulisan gagal dan checkpoint tidak boleh bergerak, serta memverifikasi bahwa eksekusi lanjutan menghasilkan nol duplikat dan nol data hilang. Periksa dengan `--step 3`.
+4. **Langkah 3: Watermarking stateful & pemulihan crash.** Catat timestamp `updated` terbesar yang sudah di-commit sebagai `high_watermark_epoch_ms`, satu kali, setelah halaman terakhir sinkronisasi tersimpan, dan pada eksekusi berikutnya kirim `updatedafter` (waktu ISO-8601 UTC, misalnya `2024-01-04T11:30:49.415`) agar hanya event baru atau yang direvisi yang kembali; mengurangi satu detik sebagai tumpang tindih aman karena upsert Anda idempoten. Gunakan penulisan file sementara atomik (`.tmp` + `os.replace`) untuk `state.json`. Pemeriksa menyimulasikan pemutusan soket di tengah jalan (juga dengan event lama di halaman 1 yang baru saja direvisi), memastikan checkpoint tidak pernah mendahului data, mengunci warehouse agar penulisan gagal dan checkpoint tidak boleh bergerak, serta memverifikasi bahwa eksekusi lanjutan menghasilkan nol duplikat dan nol data hilang. Periksa dengan `--step 3`.
 5. **Langkah 4: Ketahanan jaringan.** Tambahkan mekanisme retry dengan exponential backoff untuk error 5xx. Periksa header HTTP 429 `Retry-After` dan tunggu setidaknya selama itu (pemeriksa mengukur jeda antar permintaan). Keluar dengan kode `2`, tanpa retry, jika terjadi error fatal 4xx. Periksa dengan `--step 4`.
 6. **Langkah 5: DLQ, CDC upsert & backfill.** Validasi koordinat, `geometry` (tolak jika `None`), timestamp (`time >= 0`), dan ID. Arahkan rekaman rusak ke `<output-dir>/dlq/rejected.jsonl`. Lakukan upsert rekaman hasil revisi di DuckDB tanpa membuat baris ganda. Implementasikan subperintah `backfill` (`--api-url --output-dir --state-file --start --end --batch-size`), mengirim `starttime` dan `endtime` sebagai parameter query ke API; ia menerima `--state-file` hanya agar pemeriksa dapat membuktikan Anda tidak pernah menulisnya, dan revisi yang lebih lama dari sebuah event tidak boleh menimpa yang lebih baru. Periksa dengan `--step 5` dan `--step all`.
 7. **Bukti kelulusan.** Saat `--step all` lulus, jalankan `python3 scripts/prove.py mod-4-2 ~/seismic` untuk mencetak kode bukti bagi aplikasi kursus.
@@ -485,7 +485,7 @@ Pada saat yang sama, stasiun sensor seismik baru di Pasifik Selatan memancarkan 
 Pipeline tersebut tidak bersifat transaksional dan tidak defensif. Watermark diperbarui sebelum penulisan selesai, sehingga penghentian mendadak menghilangkan data permanen. Pipeline juga tidak memiliki validasi skema masuk, memercayai koordinat geografis dari hulu secara buta tanpa memeriksa bahwa lintang selalu berada dalam rentang -90 sampai 90.
 
 ### @fix
-1. **Tulis penyimpanan sebelum checkpoint:** Tulis data batch ke DuckDB terlebih dahulu. Hanya ketika penulisan sukses barulah Anda menaikkan watermark dan menyimpan `state.json`.
+1. **Tulis penyimpanan sebelum checkpoint:** Tulis data batch ke DuckDB terlebih dahulu. Hanya ketika semua halaman sinkronisasi tersimpan barulah Anda menaikkan watermark dan menyimpan `state.json`.
 2. **Swap berkas atomik:** Tulis ke `state.json.tmp` dan gunakan `os.replace` agar berkas checkpoint tidak pernah tertinggal dalam keadaan rusak sebagian.
 3. **Upsert yang idempoten:** Lakukan deduplikasi berdasarkan `event_id` dan `updated_epoch_ms` agar pemrosesan ulang tidak pernah melipatgandakan baris.
 4. **Karantina ke Dead-Letter Queue:** Validasi lintang antara -90 dan 90 serta bujur antara -180 dan 180. Arahkan koordinat bermasalah ke `dlq/rejected.jsonl` beserta metadata diagnostik.

@@ -272,7 +272,7 @@ FROM FILES (
   uris = ['gs://kopiku-raw/orders/dt=2026-10-19/*.parquet']
 );
 
--- Redshift (COPY paralel dari S3 memakai AWS Identity and Access Management / IAM Role terlampir — nol kunci rahasia di kode!)
+-- Redshift (COPY paralel dari S3 memakai AWS Identity and Access Management / IAM Role terlampir: nol kunci rahasia di kode!)
 TRUNCATE TABLE analytics.stg_orders;
 COPY analytics.stg_orders
 FROM 's3://kopiku-raw/orders/dt=2026-10-19/'
@@ -516,7 +516,7 @@ FROM analytics.fct_orders_nested
 WHERE order_date = DATE '2026-10-19'
 GROUP BY city;
 
--- 3. Query metrik level item memakai CROSS JOIN UNNEST(items) — berada di baris fisik yang sama!
+-- 3. Query metrik level item memakai CROSS JOIN UNNEST(items): berada di baris fisik yang sama!
 SELECT
   o.city,
   item.roast,
