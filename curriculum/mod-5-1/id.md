@@ -1,7 +1,7 @@
 ---
 title: Misi Perusahaan Besar: KopiKu Tumbuh Menjadi 500 Toko
 duration: satu atau dua malam per misi
-summary: Misi opsional untuk dikerjakan setelah capstone. KopiKu kini punya 500 toko dan beberapa tim data, dan masalah jenis baru muncul: uji coba yang tidak boleh menyentuh laporan asli, data pelanggan yang bisa dilihat terlalu banyak orang, tabel yang dipakai lima tim dan harus Anda ubah, tagihan cloud yang jauh terlalu tinggi, dan misi lain yang akan menyusul. Anda mendapat aturan dan pemeriksa; solusinya Anda tulis di komputer sendiri, gratis.
+summary: Misi opsional untuk dikerjakan setelah capstone. KopiKu kini punya 500 toko dan beberapa tim data, dan masalah jenis baru muncul: uji coba yang tidak boleh menyentuh laporan asli, data pelanggan yang bisa dilihat terlalu banyak orang, tabel yang dipakai lima tim dan harus Anda ubah, tagihan cloud yang jauh terlalu tinggi, insiden di malam hari, dan satu misi lagi yang akan menyusul. Anda mendapat aturan dan pemeriksa; solusinya Anda tulis di komputer sendiri, gratis.
 why: Proyek kecil mengajari Anda membuat pipeline berjalan. Di perusahaan besar, sebagian besar pipeline sudah berjalan. Yang sulit adalah mengubahnya tanpa merusak pekerjaan orang lain. Pewawancara menanyakan hal ini, dan tidak banyak kursus pemula yang memberi kesempatan melatihnya.
 ---
 
@@ -11,6 +11,7 @@ why: Proyek kecil mengajari Anda membuat pipeline berjalan. Di perusahaan besar,
 - Memberi setiap pekerjaan di perusahaan persis akses yang dibutuhkan di PostgreSQL, dan membuktikan apa yang tidak bisa dilihat setiap orang
 - Mengganti kolom yang dipakai lima tim, selangkah demi selangkah, tanpa merusak pekerjaan siapa pun
 - Menemukan query yang paling mahal, memangkas tagihan 95% atau lebih, dan membuktikan bahwa semua jawaban tetap sama
+- Menangani insiden data dari telepon pertama sampai laporan: menemukan penyebabnya, memperbaiki pipeline, memuat ulang hari yang rusak
 - Menjelaskan kepada pewawancara bagaimana perubahan berjalan dari laptop Anda ke produksi, dan apa yang menghentikan perubahan yang buruk
 
 ## @prereq
@@ -515,6 +516,138 @@ Setiap warehouse mencatat semua query beserta byte atau detik yang dipakainya: `
 
 **Yang kini bisa Anda katakan saat wawancara:** "Saya mengurai tagihan sekitar 11.000 dolar sebulan per query, menemukan bahwa satu pencarian support menghabiskan lebih dari 80%, lalu menurunkan totalnya ke bawah 5%: rollup, salinan yang diurutkan menurut pelanggan sehingga row group bisa dilewati, proses yang lebih jarang, dan satu laporan mati dimatikan. Saya mengukur byte sebelum dan sesudahnya, dan membandingkan setiap jawaban."
 
+## @lesson Misi 5: insiden di malam hari {optional}
+> **Intinya:** ada yang salah, orang-orang menunggu, dan log berkata SUCCESS. Anda mencari tahu **apa** yang rusak, lalu **mengapa**, lalu memperbaiki **pipeline** dan **datanya**, dan di akhir menuliskan apa yang dipelajari tim.
+
+### Ceritanya
+Hari Minggu, pukul 06.40. Telepon Anda berdering: tim keuangan berkata pendapatan minggu lalu terlalu rendah, tetapi tidak setiap hari. Laporan mingguan dikirim ke direksi pukul 09.00. Anda membuka log pipeline malam, dan isinya SUCCESS, setiap malam.
+
+Inilah jenis insiden yang paling umum dalam pekerjaan data. Tidak ada yang crash. Angkanya saja yang salah, dan tidak ada yang diberi tahu.
+
+### Persiapan
+```bash
+python3 labs/mod-5-1/make_incident.py ~/bigco
+python3 labs/mod-5-1/check.py ~/bigco --mission 5
+```
+
+Perintah pertama membangun sistem yang rusak di `~/bigco/m5/home` dan mencetak pesan dari tim keuangan. Perintah kedua seharusnya berkata `Summary: 1 passed, 16 failed`.
+
+Yang Anda temukan di `home`: file dari 14 hari (`landing/`), log (`logs/`), daftar perubahan terbaru (`logs/changes.md`), waktu kedatangan semua file (`logs/arrivals.csv`), dan database (`warehouse.duckdb`). Anda bisa bertanya kepada database; perintah ini hanya membaca:
+
+> 🛠 **Coba sendiri (10 menit, di terminal Anda).** Sebelum membaca kode apa pun, lihat dulu hasilnya:
+> `python3 labs/mod-5-1/make_incident.py ~/bigco --query "SELECT * FROM daily_revenue ORDER BY day"`
+> **Seharusnya Anda melihat:** 14 baris dengan kolom `day`, `stores`, `orders`, dan `revenue_idr`. Pada beberapa hari, satu kolom nilainya berbeda dari hari-hari lainnya. Catat hari-hari itu.
+
+### Urutan kerja
+Ketika orang-orang menunggu, godaannya adalah cepat-cepat mengubah sesuatu. Urutan yang tetap membantu Anda untuk tenang:
+
+1. **Beri kabar.** Satu pesan: "Kami juga melihatnya. Angka minggu lalu belum bisa dipercaya. Kabar berikutnya pukul 07.15." Setelah itu tidak ada yang perlu menelepon Anda setiap lima menit.
+2. **Apa yang rusak?** Hari apa saja, toko mana, berapa uangnya? Bukan "minggu lalu", melainkan sebuah daftar.
+3. **Mengapa?** Bandingkan hari yang rusak dengan hari yang baik. Apa bedanya? Apa yang berubah tepat sebelum hari rusak yang pertama?
+4. **Perbaiki pipeline dulu, baru datanya.** Kalau data diperbaiki dulu, proses malam ini akan merusaknya lagi.
+5. **Periksa, lalu beri kabar lagi.**
+6. **Tulis laporannya** pada hari yang sama, selagi Anda masih ingat.
+
+:::ask Dua hari rusak, dan hari di antaranya baik. Tim keuangan bilang "minggu lalu salah". Hari mana yang Anda catat?
+@options
+seluruh minggu, supaya aman
+* hanya hari yang bisa Anda buktikan bahwa ada yang hilang
+hanya hari terakhir, karena yang lain sudah lama
+@why
+Daftar yang tepat sangat berharga. Tim keuangan tahu angka mana yang sudah boleh dipakai, Anda tahu apa yang harus dimuat ulang, dan laporan bisa menyebut berapa uang yang hilang. Hari baik di tengah itu juga petunjuk: mengapa hari itu berjalan baik?
+:::
+
+### Mengapa tidak ada yang sadar?
+Lihat log dari hari yang rusak. Ada satu baris `WARNING`, dan setelah itu proses berlanjut lalu berakhir dengan `SUCCESS`. Bagi program itu, file yang hilang adalah hal biasa. Itulah masalah sebenarnya: **proses yang tidak lengkap tidak boleh terlihat seperti berhasil.**
+
+Pipeline yang sudah diperbaiki punya dua sifat yang sudah Anda kenal:
+- Ia **menolak** sebelum menulis. Kesepuluh file diperiksa dulu, termasuk untuk kasus "filenya ada, tetapi kosong". Kalau ada yang kurang: exit code 3, dan tidak ada yang berubah.
+- Ia bisa memuat satu hari **lagi** (idempoten, Modul 1.2). Versi lama hanya menambah baris. Kalau Anda begitu saja menjalankannya lagi untuk hari yang rusak, sembilan region tercatat dua kali di tabel.
+
+:::drill python File mana yang kurang?
+Tulis `missing_regions(row_counts)`. Fungsi ini menerima dictionary berisi jumlah baris per region yang datang, misalnya `{"region_01": 302, "region_02": 0}`. Seharusnya ada sepuluh region, `region_01` sampai `region_10`. Ia mengembalikan list terurut berisi region yang tidak punya baris atau sama sekali tidak ada di dictionary.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("missing_regions") ## Definisikan missing_regions(row_counts).
+missing_regions({f"region_{n:02d}": 300 for n in range(1, 11)}) == [] ## Kesepuluhnya ada.
+missing_regions({f"region_{n:02d}": 300 for n in range(1, 11) if n != 5}) == ["region_05"] ## Satu tidak ada di dictionary.
+missing_regions({f"region_{n:02d}": (0 if n == 3 else 300) for n in range(1, 11)}) == ["region_03"] ## File kosong sama dengan file yang hilang.
+len(missing_regions({})) == 10 ## Tidak ada yang datang.
+@hint
+Jangan melakukan loop pada dictionary-nya: yang hilang tidak ada di dalamnya. Lakukan loop pada sepuluh nama yang Anda harapkan, dan pakai `row_counts.get(name, 0)`.
+@solution
+def missing_regions(row_counts):
+    expected = [f"region_{n:02d}" for n in range(1, 11)]
+    return [name for name in expected if row_counts.get(name, 0) == 0]
+:::
+
+### Backfill: memuat ulang hari yang rusak
+Anda menulis program kecil `backfill.py` yang menelusuri rentang hari dan menjalankan pipeline untuk setiap hari. Kalau satu hari gagal, ia melanjutkan hari lainnya, dan di akhir menyebutkan mana yang gagal. Pukul 07.50 Anda ingin punya empat hari yang sudah benar dan satu masalah tersisa, bukan nol hari yang benar.
+
+:::drill python Semua hari dalam satu rentang
+Tulis `days_between(first, last)` untuk dua teks seperti `"2026-04-29"`. Fungsi ini mengembalikan list berisi semua hari sebagai teks, termasuk kedua ujungnya.
+@starter
+from datetime import date, timedelta
+
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("days_between") ## Definisikan days_between(first, last).
+days_between("2026-06-20", "2026-06-22") == ["2026-06-20", "2026-06-21", "2026-06-22"] ## Kedua ujungnya termasuk.
+days_between("2026-04-29", "2026-05-01") == ["2026-04-29", "2026-04-30", "2026-05-01"] ## Melewati akhir bulan.
+days_between("2026-06-20", "2026-06-20") == ["2026-06-20"] ## Satu hari.
+@hint
+`date.fromisoformat(first)` membuat sebuah tanggal. Tambahkan `timedelta(days=1)` sampai Anda melewati hari terakhir. `str(day)` mengubahnya kembali menjadi teks.
+@solution
+from datetime import date, timedelta
+
+
+def days_between(first, last):
+    day, end = date.fromisoformat(first), date.fromisoformat(last)
+    out = []
+    while day <= end:
+        out.append(str(day))
+        day += timedelta(days=1)
+    return out
+:::
+
+### Alarm yang berbunyi pada saat yang tepat
+Anda juga menulis satu query, `monitor.sql`, yang seharusnya bisa menemukan masalah ini di malam pertama.
+
+:::talk Angka mana yang Anda pantau?
+@teacher Anda ingin alarm pada tabel `daily_revenue`. Hari kerja menghasilkan sekitar 380 juta rupiah. Hari Minggu sekitar 130 juta. Dalam insiden ini, hari yang rusak kira-kira 10% terlalu rendah.
+@ask Aturan mana yang Anda pilih?
+@choice Berbunyi kalau pendapatan di bawah 300 juta | Kalau begitu ia berbunyi setiap Minggu, padahal tidak ada yang salah. Setelah tiga hari Minggu tidak ada lagi yang mendengarkan. Dan hari kerja yang rusak nilainya sekitar 350 juta: alarm diam saja. Coba lagi.
+@choice * Berbunyi kalau kurang dari 500 toko yang punya penjualan pada hari itu | Ya. Jumlah toko selalu 500, di hari kerja yang baik maupun di hari Minggu yang sepi. Angka itu menjawab persis pertanyaan Anda: apakah harinya lengkap?
+@choice Berbunyi kalau pendapatan turun 10% dibanding hari sebelumnya | Hari Minggu selalu jauh lebih rendah daripada Sabtu. Dan setelah satu hari yang rusak, hari rusak berikutnya terlihat normal. Coba lagi.
+@teacher Cari angka yang tidak bergantung pada ramainya penjualan. "Apakah semuanya hadir?" adalah pertanyaan yang lebih baik daripada "apakah jumlahnya banyak?"
+:::
+
+### Laporannya
+File terakhir adalah `REPORT.md`, sebuah **post-mortem** (Modul 2.5). Isinya menjawab empat pertanyaan: apa yang dilihat orang, mengapa itu bisa terjadi, bagaimana kita mengetahuinya, dan apa yang akan kita ubah? Yang disebut adalah sistem, bukan orang. Template-nya ada di `labs/shared/writing/postmortem_template_id.md`, dan bentuknya bisa Anda periksa kapan saja:
+
+```bash
+python3 scripts/check_writing.py postmortem ~/bigco/m5/REPORT.md
+```
+
+### Yang Anda serahkan
+1. `answer.json`: region-nya, hari rusak yang pertama, semua hari yang rusak, dan pendapatan yang hilang.
+2. `pipeline.py`: sudah diperbaiki. Aturannya ada di bagian atas file.
+3. `backfill.py`: memuat ulang satu rentang hari.
+4. `monitor.sql`: satu baris untuk setiap hari yang tidak lengkap.
+5. `REPORT.md`: dengan pendapatan yang hilang sebagai angka lengkap, dan nama region-nya.
+
+Pemeriksa menguji program Anda pada insiden lain, dengan region lain dan hari lain. Jadi solusi yang hanya mengenal region dan hari dari insiden ini tidak cukup.
+
+> 💡 **Jeda latihan:** isi `answer.json` dulu, sebelum Anda mengubah kode apa pun. Lalu perbaiki sistem Anda sendiri: `python3 ~/bigco/m5/backfill.py --home ~/bigco/m5/home --from <hari rusak pertama> --to <hari rusak terakhir>`, dan lihat `daily_revenue` lagi. Kalau ada yang salah, `make_incident.py ~/bigco --again` mengembalikan keadaan pukul 06.40.
+
+### Cara perusahaan besar melakukannya
+Setiap minggu ada satu orang yang **on call** (piket), dan alarm masuk ke telepon orang itu, bukan ke tim keuangan. Untuk insiden besar, satu orang memimpin dan orang lain menulis kabarnya. Post-mortem juga dibaca tim lain, dan sebulan kemudian seseorang memeriksa apakah tindak lanjutnya sudah selesai. Google menyebutnya budaya post-mortem tanpa menyalahkan; tautannya ada di bagian sumber.
+
+**Yang kini bisa Anda katakan saat wawancara:** "Pipeline kami melaporkan sukses padahal satu region hilang selama empat hari. Saya menemukannya dengan membandingkan jumlah toko, melacaknya ke ekspor yang bergeser satu jam, membuat pipeline menolak hari yang tidak lengkap, membuatnya aman dijalankan ulang, memuat ulang hari-hari itu, dan menambahkan alarm pada jumlah toko. Laporannya memuat kronologi, jumlah uangnya, dan empat tindak lanjut."
+
 ## @lab Lab: misi-misinya
 Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pemeriksa. Kerjakan dengan kecepatan yang Anda suka.
 
@@ -532,7 +665,10 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 11. **Misi 3, pindah dan buang.** Tulis lima query di `new/`, dan terakhir `4_contract.sql`.
 12. **Misi 4, tagihan.** Salin `labs/mod-5-1/starter/m4` ke `~/bigco`, jalankan `cost.py`, dan tulis `bill.sql`.
 13. **Misi 4, hemat.** Ubah `schedule.csv`, lalu tulis `layout.sql` dan empat query. Jalankan `cost.py` setelah setiap perubahan.
-14. **Bukti.** Setelah `--mission all` lulus, jalankan `python3 scripts/prove.py mod-5-1 ~/bigco`.
+14. **Misi 5, cari tahu.** Jalankan `make_incident.py`, lihat `daily_revenue`, log, dan daftar perubahannya, lalu isi `answer.json`.
+15. **Misi 5, perbaiki.** Perbaiki `pipeline.py`, tulis `backfill.py`, dan perbaiki sistem Anda sendiri dengannya.
+16. **Misi 5, belajar.** Tulis `monitor.sql` dan `REPORT.md`.
+17. **Bukti.** Setelah `--mission all` lulus, jalankan `python3 scripts/prove.py mod-5-1 ~/bigco`.
 
 ### @files
 - labs/mod-5-1/starter/m1/pipeline.py :: Misi 1: file kerja Anda, dengan enam aturan di bagian atas :: starter
@@ -552,11 +688,18 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 - labs/mod-5-1/starter/m4/schedule.csv :: Misi 4: seberapa sering setiap query berjalan :: starter
 - labs/mod-5-1/starter/m4/queries/support.sql :: Misi 4: salah satu dari empat query yang ditulis ulang :: starter
 - labs/mod-5-1/cost.py :: Misi 4: mencetak tagihan, hari ini dan dengan file Anda :: config
+- labs/mod-5-1/make_incident.py :: Misi 5: membangun sistem yang rusak di workspace Anda :: config
+- labs/mod-5-1/starter/m5/pipeline.py :: Misi 5: pipeline malam itu, dengan aturan perbaikannya :: starter
+- labs/mod-5-1/starter/m5/backfill.py :: Misi 5: memuat ulang satu rentang hari :: starter
+- labs/mod-5-1/starter/m5/monitor.sql :: Misi 5: alarmnya :: starter
+- labs/mod-5-1/starter/m5/answer.json :: Misi 5: apa yang Anda temukan :: starter
+- labs/mod-5-1/starter/m5/REPORT.md :: Misi 5: post-mortem :: starter
 - labs/mod-5-1/check.py :: Pemeriksa: satu bagian per misi, tiga tingkat petunjuk :: test
 - labs/mod-5-1/check_m1.py :: Pemeriksaan untuk misi 1 :: test
 - labs/mod-5-1/check_m2.py :: Pemeriksaan untuk misi 2 :: test
 - labs/mod-5-1/check_m3.py :: Pemeriksaan untuk misi 3 :: test
 - labs/mod-5-1/check_m4.py :: Pemeriksaan untuk misi 4 :: test
+- labs/mod-5-1/check_m5.py :: Pemeriksaan untuk misi 5 :: test
 - labs/mod-5-1/m4_meter.py :: Meteran yang menghitung byte yang dibaca query :: config
 - labs/mod-5-1/m3_data.py :: Membuat tabel dan query log untuk misi 3 :: config
 - labs/mod-5-1/m2_db.py :: Menjalankan PostgreSQL terpisah untuk misi 2 :: config
@@ -570,6 +713,7 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 - Untuk setiap grup dari empat grup itu, Anda bisa menyebutkan apa yang bisa dilihat, apa yang tidak, dan baris `grants.sql` mana yang menentukannya
 - Anda bisa menjelaskan dalam urutan apa tabel bersama diubah, dan langkah mana yang tidak bisa dibatalkan
 - Anda bisa menyebutkan query mana yang paling mahal, dan untuk setiap penghematan: apakah ia mengurangi proses, mengurangi bacaan, atau menghentikan sesuatu
+- Anda bisa menceritakan insidennya dalam dua menit: apa yang dilihat orang, penyebabnya, perbaikannya, dan apa yang mencegahnya lain kali
 
 ### @verify
 ```bash
@@ -711,11 +855,28 @@ Orang akan selalu berbuat salah, jadi beri kesalahan itu tempat yang tidak berba
 
 > Jarang dipakai dan tidak dipakai terlihat sama di log yang pendek. Di misi ini tim keuangan membuka laporannya sekitar sebulan sekali, dan laporan itu tetap dibutuhkan.
 
+### Proses malam melewati file yang hilang dan berakhir dengan SUCCESS. Apa masalah sebenarnya?
+- [ ] Filenya terlambat, jadi tim lain harus berjanji untuk selalu tepat waktu mulai sekarang
+- [x] Pipeline menganggap hari yang tidak lengkap sebagai baik, jadi tidak ada yang diberi tahu
+- [ ] Log-nya terlalu panjang, sehingga orang yang piket tidak melihat baris peringatannya
+- [ ] Database menerima lebih sedikit baris dari biasanya dan seharusnya menolak semuanya
+
+> File akan terlambat lagi. Yang harus berubah adalah proses tidak lengkap yang terlihat sukses. Setelah itu, file yang terlambat hanya berarti sedikit penundaan, bukan laporan yang salah.
+
+### Dalam urutan apa Anda bekerja ketika angka beberapa hari terakhir salah?
+- [ ] Muat ulang semua hari sekaligus, lalu cari penyebabnya nanti kalau sudah ada waktu
+- [ ] Tulis laporannya, perbaiki data, perbaiki pipeline, baru setelah itu beri kabar
+- [ ] Perbaiki datanya langsung di tabel dengan tangan, karena itu cara yang paling cepat
+- [x] Beri kabar, temukan hari dan penyebabnya, perbaiki pipeline, baru kemudian datanya
+
+> Kalau Anda memuat ulang dengan pipeline yang masih rusak, barisnya bisa menjadi ganda, dan malam ini hal yang sama terjadi lagi.
+
 ## @resources
 - [The Twelve-Factor App: Config](https://12factor.net/config)
 - [GitHub Docs: Mengelola environment untuk deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 - [Martin Fowler: Parallel Change (expand and contract)](https://martinfowler.com/bliki/ParallelChange.html)
 - [Dokumentasi DuckDB: Performa Parquet](https://duckdb.org/docs/stable/guides/performance/file_formats)
+- [Google SRE Book: Budaya post-mortem](https://sre.google/sre-book/postmortem-culture/)
 - [Dokumentasi PostgreSQL: Hak akses](https://www.postgresql.org/docs/16/ddl-priv.html)
 - [Dokumentasi PostgreSQL: Row Security Policies](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)
 - [Dokumentasi DuckDB: Transaksi](https://duckdb.org/docs/stable/sql/statements/transactions)

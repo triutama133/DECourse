@@ -10,14 +10,17 @@ a mission into a private folder, runs it there on data it prepares, and compares
 """
 import argparse
 import importlib
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 LAB = Path(__file__).resolve().parent
 sys.path.insert(0, str(LAB))
-MISSIONS = {1: "check_m1", 2: "check_m2", 3: "check_m3", 4: "check_m4"}
+MISSIONS = {1: "check_m1", 2: "check_m2", 3: "check_m3", 4: "check_m4", 5: "check_m5"}
 
 passed = failed = 0
 
@@ -32,6 +35,24 @@ def check(name, ok, hint=""):
         failed += 1
         print(f"FAIL  {name}" + (f"\n      hint: {hint}" if hint else ""))
     return bool(ok)
+
+
+def check_all(workspace):
+    """Every mission in its own process, three at a time, printed in order."""
+    def one(n):
+        p = subprocess.run([sys.executable, str(Path(__file__).resolve()), workspace, "--mission", str(n)], capture_output=True, text=True)
+        return p.returncode, p.stdout, p.stderr
+
+    good = bad = 0
+    with ThreadPoolExecutor(3) as pool:
+        for n, (code, out, err) in zip(MISSIONS, pool.map(one, MISSIONS)):
+            total = re.search(r"^Summary: (\d+) passed, (\d+) failed$", out, re.M)
+            print(out[:total.start()].rstrip("\n") if total else out + err)
+            good, bad = good + int(total[1]) if total else good, bad + int(total[2]) if total else bad + 1
+            if code and total and total[2] == "0":
+                bad += 1
+    print(f"\nSummary: {good} passed, {bad} failed")
+    return 1 if bad else 0
 
 
 def main():
@@ -55,6 +76,8 @@ def main():
         print("The data is missing. Run:  python3 labs/mod-5-1/fetch_data.py")
         return 1
 
+    if args.mission == "all":
+        return check_all(args.workspace)
     ws = Path(args.workspace).expanduser().resolve()
     for n in numbers:
         module = importlib.import_module(MISSIONS[n])

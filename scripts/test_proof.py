@@ -66,7 +66,8 @@ try:
     big = shutil.ignore_patterns("__pycache__", ".terraform", "*.tfstate*")
     shutil.copytree(ROOT / "labs", work / "labs",
                     ignore=lambda d, names: set(big(d, names)) | ({"data"} if Path(d).name == "mod-4-1" else set()))
-    shutil.copy(ROOT / "scripts" / "prove.py", work / "scripts" / "prove.py")
+    for name in ("prove.py", "check_writing.py"):      # check_writing.py: mission 5 of Module 5.1 uses it
+        shutil.copy(ROOT / "scripts" / name, work / "scripts" / name)
     print("creating a virtual environment with pytest ...")
     sh([sys.executable, "-m", "venv", "--system-site-packages", str(tmp / "venv")])
     py = str(tmp / "venv" / ("Scripts" if os.name == "nt" else "bin") / "python")

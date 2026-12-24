@@ -1,0 +1,4 @@
+-- The alarm that would have rung in the first night. One query on daily_revenue(day, stores, orders, revenue_idr) that gives one row (day)
+-- for every incomplete day, and no rows when everything is fine. KopiKu has 500 stores, and every store sells something every day.
+-- A quiet Sunday is not an incident: low revenue alone must not ring the alarm.
+-- TODO

@@ -1,7 +1,7 @@
 ---
 title: Big Company Missions: KopiKu Grows to 500 Stores
 duration: one or two evenings per mission
-summary: Optional missions for after the capstones. KopiKu now has 500 stores and several data teams, and new kinds of problems appear: a test that must never touch real reports, customer data that too many people can see, a table that five teams use and you must change, a cloud bill that is far too high, and more missions to come. You get the rules and a checker; you write the solution on your own computer, for free.
+summary: Optional missions for after the capstones. KopiKu now has 500 stores and several data teams, and new kinds of problems appear: a test that must never touch real reports, customer data that too many people can see, a table that five teams use and you must change, a cloud bill that is far too high, an incident at night, and one more mission to come. You get the rules and a checker; you write the solution on your own computer, for free.
 why: Small projects teach you to make a pipeline work. In a large company most pipelines already work. The hard part is changing them without breaking the work of other people. Interviewers ask about exactly this, and few beginner courses let you practise it.
 ---
 
@@ -11,6 +11,7 @@ why: Small projects teach you to make a pipeline work. In a large company most p
 - Give each job in the company exactly the access it needs in PostgreSQL, and prove what each person cannot see
 - Replace a column that five teams use, step by step, so that nobody's work breaks
 - Find the queries that cost the most, cut the bill by 95% or more, and prove that all answers stayed the same
+- Handle a data incident from the first phone call to the report: find the cause, repair the pipeline, load the bad days again
 - Explain to an interviewer how a change travels from your laptop to production, and what stops a bad one
 
 ## @prereq
@@ -515,6 +516,138 @@ Every warehouse keeps a list of all queries with the bytes or seconds that they 
 
 **What you can now say in an interview:** "I took a bill of about 11,000 dollars a month apart by query, found that one support lookup was over 80% of it, and brought the total below 5%: a rollup, a copy sorted by customer so that row groups are skipped, fewer runs, and one dead report switched off. I measured the bytes before and after, and compared every answer."
 
+## @lesson Mission 5: a night incident {optional}
+> **In short:** something is wrong, people are waiting, and the log says SUCCESS. You find out **what** is broken, then **why**, then you repair the **pipeline** and the **data**, and at the end you write down what the team learned.
+
+### The story
+It is Sunday, 06:40. Your phone rings: finance says that last week's revenue is too low, but not on every day. The weekly report goes to the board at 09:00. You open the log of the nightly pipeline, and it says SUCCESS, every single night.
+
+This is the most common kind of incident in data work. Nothing crashed. The numbers are simply wrong, and nobody was told.
+
+### Set up
+```bash
+python3 labs/mod-5-1/make_incident.py ~/bigco
+python3 labs/mod-5-1/check.py ~/bigco --mission 5
+```
+
+The first command builds the damaged system in `~/bigco/m5/home` and prints the message from finance. The second one should say `Summary: 1 passed, 16 failed`.
+
+What you find in `home`: the files of 14 days (`landing/`), the logs (`logs/`), the list of recent changes (`logs/changes.md`), the arrival times of all files (`logs/arrivals.csv`), and the database (`warehouse.duckdb`). You can ask the database questions; this command only reads:
+
+> 🛠 **Try it (10 min, in your own terminal).** Before you read any code, look at the result:
+> `python3 labs/mod-5-1/make_incident.py ~/bigco --query "SELECT * FROM daily_revenue ORDER BY day"`
+> **You should see:** 14 rows with the columns `day`, `stores`, `orders` and `revenue_idr`. On some days one column has another value than on the rest of the days. Write those days down.
+
+### The order of work
+When people are waiting, it is tempting to change something quickly. A fixed order helps you to stay calm:
+
+1. **Tell people.** One message: "We see it too. The numbers of last week are not reliable. Next news at 07:15." Now nobody has to call you every five minutes.
+2. **What is broken?** Which days, which stores, how much money? Not "last week", but a list.
+3. **Why?** Compare a bad day with a good day. What is different? What changed just before the first bad day?
+4. **Repair the pipeline first, then the data.** If you repair the data first, tonight's run breaks it again.
+5. **Check, and tell people again.**
+6. **Write the report** on the same day, while you still remember it.
+
+:::ask Two days are bad, and the day between them is good. Finance says "last week is wrong". Which days do you write down?
+@options
+the whole week, to be on the safe side
+* only the days for which you can show that something is missing
+only the last day, because the others are already old
+@why
+An exact list is worth a lot. Finance knows which numbers they may use now, you know what to load again, and the report can say how much money was missing. The good day in the middle is also a clue: why did it go well on that day?
+:::
+
+### Why did nobody notice?
+Look at the log of a bad day. There is a line with `WARNING`, and after it the run goes on and ends with `SUCCESS`. For the program, a missing file was normal. That is the real problem: **a run that is not complete must not look like a success.**
+
+The repaired pipeline has two properties that you know already:
+- It **refuses** before it writes. All ten files are checked first, also for "the file is there, but it is empty". If one is missing: exit code 3, and nothing changes.
+- It can load a day **again** (idempotent, Module 1.2). The old version only adds rows. If you simply run it again for a bad day, nine regions are in the table twice.
+
+:::drill python Which files are missing?
+Write `missing_regions(row_counts)`. It gets a dictionary with the number of rows per region that arrived, for example `{"region_01": 302, "region_02": 0}`. There should be ten regions, `region_01` to `region_10`. It returns a sorted list of the regions that have no rows or are not in the dictionary at all.
+@starter
+# write your function below this line
+
+@check
+defines("missing_regions") ## Define missing_regions(row_counts).
+missing_regions({f"region_{n:02d}": 300 for n in range(1, 11)}) == [] ## All ten are there.
+missing_regions({f"region_{n:02d}": 300 for n in range(1, 11) if n != 5}) == ["region_05"] ## One is not in the dictionary.
+missing_regions({f"region_{n:02d}": (0 if n == 3 else 300) for n in range(1, 11)}) == ["region_03"] ## An empty file is a missing file.
+len(missing_regions({})) == 10 ## Nothing arrived.
+@hint
+Do not loop over the dictionary: what is missing is not in it. Loop over the ten names that you expect, and use `row_counts.get(name, 0)`.
+@solution
+def missing_regions(row_counts):
+    expected = [f"region_{n:02d}" for n in range(1, 11)]
+    return [name for name in expected if row_counts.get(name, 0) == 0]
+:::
+
+### Backfill: load the bad days again
+You write a small program `backfill.py` that goes through a range of days and runs the pipeline for each one. If one day fails, it goes on with the others, and says at the end which ones failed. At 07:50 you want four repaired days and one open problem, not zero repaired days.
+
+:::drill python All days of a range
+Write `days_between(first, last)` for two texts such as `"2026-04-29"`. It returns a list of all days as texts, with both ends included.
+@starter
+from datetime import date, timedelta
+
+# write your function below this line
+
+@check
+defines("days_between") ## Define days_between(first, last).
+days_between("2026-06-20", "2026-06-22") == ["2026-06-20", "2026-06-21", "2026-06-22"] ## Both ends are included.
+days_between("2026-04-29", "2026-05-01") == ["2026-04-29", "2026-04-30", "2026-05-01"] ## Over the end of the month.
+days_between("2026-06-20", "2026-06-20") == ["2026-06-20"] ## One day.
+@hint
+`date.fromisoformat(first)` makes a date. Add `timedelta(days=1)` until you are past the last day. `str(day)` gives the text again.
+@solution
+from datetime import date, timedelta
+
+
+def days_between(first, last):
+    day, end = date.fromisoformat(first), date.fromisoformat(last)
+    out = []
+    while day <= end:
+        out.append(str(day))
+        day += timedelta(days=1)
+    return out
+:::
+
+### An alarm that rings at the right time
+You also write one query, `monitor.sql`, that would have found the problem in the first night.
+
+:::talk Which number do you watch?
+@teacher You want an alarm on the table `daily_revenue`. Weekdays bring about 380 million rupiah. Sundays bring about 130 million. In the incident, a bad day was about 10% too low.
+@ask Which rule do you choose?
+@choice Ring when the revenue is under 300 million | Then it rings every Sunday, although nothing is wrong. After three Sundays nobody listens to it any more. And a bad weekday has about 350 million: silence. Try again.
+@choice * Ring when fewer than 500 stores have sales on that day | Yes. The number of stores is 500 on a good weekday and also on a quiet Sunday. It says exactly what you want to know: is the day complete?
+@choice Ring when the revenue is 10% lower than on the day before | On Sunday it is always much lower than on Saturday. And after a bad day, the next bad day looks normal. Try again.
+@teacher Look for a number that does not depend on how good business was. "Is everybody there?" is a better question than "is it a lot?"
+:::
+
+### The report
+The last file is `REPORT.md`, a **post-mortem** (Module 2.5). It answers four questions: what did people see, why was it possible, how did we find out, and what will we change? It names systems, not people. The template is in `labs/shared/writing/postmortem_template.md`, and you can check the form at any time:
+
+```bash
+python3 scripts/check_writing.py postmortem ~/bigco/m5/REPORT.md
+```
+
+### What you hand in
+1. `answer.json`: the region, the first bad day, all bad days, and the missing revenue.
+2. `pipeline.py`: repaired. The rules are at the top of the file.
+3. `backfill.py`: loads a range of days again.
+4. `monitor.sql`: one row for each incomplete day.
+5. `REPORT.md`: with the missing revenue as a full number, and the region.
+
+The checker tests your programs on another incident, with another region and other days. So a solution that knows only the region and the days of this incident is not enough.
+
+> 💡 **Practice pause:** fill in `answer.json` first, before you change any code. Then repair your own system: `python3 ~/bigco/m5/backfill.py --home ~/bigco/m5/home --from <first bad day> --to <last bad day>`, and look at `daily_revenue` again. If something goes wrong, `make_incident.py ~/bigco --again` brings back the state of 06:40.
+
+### How large companies do this
+There is a person **on call** each week, and an alarm goes to that phone, not to finance. For big incidents one person leads and another one writes the messages. The post-mortem is read by other teams too, and somebody checks a month later if the action items are done. Google calls this a blameless post-mortem culture; the link is in the resources.
+
+**What you can now say in an interview:** "Our pipeline reported success while one region was missing on four days. I found it by comparing store counts, traced it to an export that had moved by an hour, made the pipeline refuse incomplete days, made it safe to run again, loaded the days again, and added an alarm on the number of stores. The report had the timeline, the amount and four actions."
+
 ## @lab Lab: the missions
 Each mission has its own folder in your workspace `~/bigco` and its own part of the checker. Do them in any speed you like.
 
@@ -532,7 +665,10 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 11. **Mission 3, move and remove.** Write the five queries in `new/`, and last `4_contract.sql`.
 12. **Mission 4, the bill.** Copy `labs/mod-5-1/starter/m4` into `~/bigco`, run `cost.py`, and write `bill.sql`.
 13. **Mission 4, save.** Change `schedule.csv`, then write `layout.sql` and the four queries. Run `cost.py` after each change.
-14. **Proof.** When `--mission all` passes, run `python3 scripts/prove.py mod-5-1 ~/bigco`.
+14. **Mission 5, find out.** Run `make_incident.py`, look at `daily_revenue`, the logs and the changes, and fill in `answer.json`.
+15. **Mission 5, repair.** Repair `pipeline.py`, write `backfill.py`, and repair your own system with it.
+16. **Mission 5, learn.** Write `monitor.sql` and `REPORT.md`.
+17. **Proof.** When `--mission all` passes, run `python3 scripts/prove.py mod-5-1 ~/bigco`.
 
 ### @files
 - labs/mod-5-1/starter/m1/pipeline.py :: Mission 1: your working file, with the six rules at the top :: starter
@@ -552,11 +688,18 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 - labs/mod-5-1/starter/m4/schedule.csv :: Mission 4: how often each query runs :: starter
 - labs/mod-5-1/starter/m4/queries/support.sql :: Mission 4: one of the four queries to rewrite :: starter
 - labs/mod-5-1/cost.py :: Mission 4: prints the bill, today and with your files :: config
+- labs/mod-5-1/make_incident.py :: Mission 5: builds the damaged system in your workspace :: config
+- labs/mod-5-1/starter/m5/pipeline.py :: Mission 5: the pipeline of that night, with the rules for the repair :: starter
+- labs/mod-5-1/starter/m5/backfill.py :: Mission 5: loads a range of days again :: starter
+- labs/mod-5-1/starter/m5/monitor.sql :: Mission 5: the alarm :: starter
+- labs/mod-5-1/starter/m5/answer.json :: Mission 5: what you found out :: starter
+- labs/mod-5-1/starter/m5/REPORT.md :: Mission 5: the post-mortem :: starter
 - labs/mod-5-1/check.py :: The checker: one part per mission, three hint levels :: test
 - labs/mod-5-1/check_m1.py :: The checks of mission 1 :: test
 - labs/mod-5-1/check_m2.py :: The checks of mission 2 :: test
 - labs/mod-5-1/check_m3.py :: The checks of mission 3 :: test
 - labs/mod-5-1/check_m4.py :: The checks of mission 4 :: test
+- labs/mod-5-1/check_m5.py :: The checks of mission 5 :: test
 - labs/mod-5-1/m4_meter.py :: The meter that counts the bytes a query reads :: config
 - labs/mod-5-1/m3_data.py :: Builds the table and the query log of mission 3 :: config
 - labs/mod-5-1/m2_db.py :: Starts the private PostgreSQL for mission 2 :: config
@@ -570,6 +713,7 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 - You can say for each of the four groups what it can see, what it cannot see, and which line of `grants.sql` decides that
 - You can explain in which order you change a shared table, and which step cannot be undone
 - You can say which query cost the most, and for each saving whether it runs less, reads less or stops something
+- You can tell the story of the incident in two minutes: what people saw, the cause, the repair, and what will stop it next time
 
 ### @verify
 ```bash
@@ -711,11 +855,28 @@ People will always make mistakes, so give the mistakes a harmless place to happe
 
 > Rarely used and unused look the same in a short log. In this mission finance opens its report about once a month, and it is still needed.
 
+### A nightly run skipped a missing file and ended with SUCCESS. What is the real problem?
+- [ ] The file came too late, so the other team must promise to be on time from now on
+- [x] The pipeline treated an incomplete day as a good one, so nobody was told about it
+- [ ] The log was too long, so the people on duty did not see the line with the warning
+- [ ] The database accepted fewer rows than usual and should have refused the whole load
+
+> Files will be late again. What must change is that an incomplete run looks like a success. Then a late file is a small delay and not a wrong report.
+
+### In which order do you work when the numbers of the last days are wrong?
+- [ ] Load all days again at once, and look for the cause later when there is more time
+- [ ] Write the report, repair the data, repair the pipeline, and then inform the others
+- [ ] Repair the data by hand in the table, because that is the fastest way to be ready
+- [x] Tell people, find the bad days and the cause, repair the pipeline, then the data
+
+> If you load the days again with the broken pipeline, you may double the rows, and tonight the same thing happens again.
+
 ## @resources
 - [The Twelve-Factor App: Config](https://12factor.net/config)
 - [GitHub Docs: Managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 - [Martin Fowler: Parallel Change (expand and contract)](https://martinfowler.com/bliki/ParallelChange.html)
 - [DuckDB documentation: Parquet performance](https://duckdb.org/docs/stable/guides/performance/file_formats)
+- [Google SRE Book: Postmortem Culture](https://sre.google/sre-book/postmortem-culture/)
 - [PostgreSQL documentation: Privileges](https://www.postgresql.org/docs/16/ddl-priv.html)
 - [PostgreSQL documentation: Row Security Policies](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)
 - [DuckDB documentation: Transactions](https://duckdb.org/docs/stable/sql/statements/transactions)

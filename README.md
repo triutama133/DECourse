@@ -2,7 +2,7 @@
 
 A self-study data engineering course that runs in your browser: a curriculum with hands-on labs and "chaos" scenarios, a SQL sandbox with auto-checked challenges, interview practice, portfolio blueprints and a resume builder. UI languages: Indonesian and English.
 
-> **Status:** All 27 modules (Levels 0 to 4, including the 4.4 Airflow capstone) are complete in both **English and Indonesian** (curriculum, interactive steps/drills, labs, chaos scenarios, and quizzes). An optional Level 5 with large-company missions is growing: missions 1 to 4 are ready.
+> **Status:** All 27 modules (Levels 0 to 4, including the 4.4 Airflow capstone) are complete in both **English and Indonesian** (curriculum, interactive steps/drills, labs, chaos scenarios, and quizzes). An optional Level 5 with large-company missions is growing: missions 1 to 5 are ready.
 > 
 > 💡 **New to Data Engineering?** Read the [Beginner Walkthrough / Panduan Belajar Pemula](WALKTHROUGH.md) for a complete zero-to-pro study guide and learning loop.
 
@@ -92,7 +92,7 @@ The web app is plain static files, so it runs on Vercel for free, and an optiona
 | **Level 2** | 2.1 Parquet, DuckDB and Polars · 2.2 Iceberg and Delta Lake · 2.3 dbt · 2.4 Dagster and Airflow · 2.5 Data quality and contracts · 2.6 Cloud data warehouses (Snowflake, BigQuery, Redshift) |
 | **Level 3** | 3.0 From Hadoop to Spark (HDFS, MapReduce, YARN, Hive) · 3.1 Spark internals · 3.2 Kafka (clusters, Schema Registry) and CDC · 3.3 Event time, windows and watermarks · 3.4 Terraform and FinOps · 3.5 AI and vector data engineering (pgvector) |
 | **Level 4** | 4.1 Capstone: a real pipeline on NYC taxi trips · 4.2 Capstone: fault-tolerant incremental API ingestion & checkpointing (USGS seismic data) · 4.3 Capstone: real-time event streaming, watermarks & late data handling (fleet telemetry) · 4.4 Capstone: orchestrate a daily pipeline with Apache Airflow (job postings) |
-| **Level 5 (optional)** | 5.1 Big company missions: KopiKu grows to 500 stores (1 separate dev and production, 2 control who sees what, 3 change a table five teams use, 4 cut the cloud bill). Not counted in the 27 modules |
+| **Level 5 (optional)** | 5.1 Big company missions: KopiKu grows to 500 stores (1 separate dev and production, 2 control who sees what, 3 change a table five teams use, 4 cut the cloud bill, 5 handle a night incident). Not counted in the 27 modules |
 
 ### How the labs were verified
 

@@ -657,7 +657,9 @@
    "labs/mod-5-1/m4_queries/stores.sql",
    "labs/mod-5-1/m4_queries/finance.sql",
    "labs/mod-5-1/m4_queries/support.sql",
-   "labs/mod-5-1/m4_queries/campaign.sql"
+   "labs/mod-5-1/m4_queries/campaign.sql",
+   "labs/mod-5-1/check_m5.py",
+   "labs/mod-5-1/m5_data.py"
   ],
   "work": [
    "{arg0}/m1/pipeline.py",
@@ -678,7 +680,12 @@
    "{arg0}/m4/queries/dashboard.sql",
    "{arg0}/m4/queries/stores.sql",
    "{arg0}/m4/queries/finance.sql",
-   "{arg0}/m4/queries/support.sql"
+   "{arg0}/m4/queries/support.sql",
+   "{arg0}/m5/answer.json",
+   "{arg0}/m5/pipeline.py",
+   "{arg0}/m5/backfill.py",
+   "{arg0}/m5/monitor.sql",
+   "{arg0}/m5/REPORT.md"
   ],
   "reference": [
    "labs/mod-5-1/reference/m1/pipeline.py",
@@ -699,7 +706,12 @@
    "labs/mod-5-1/reference/m4/queries/dashboard.sql",
    "labs/mod-5-1/reference/m4/queries/stores.sql",
    "labs/mod-5-1/reference/m4/queries/finance.sql",
-   "labs/mod-5-1/reference/m4/queries/support.sql"
+   "labs/mod-5-1/reference/m4/queries/support.sql",
+   "labs/mod-5-1/reference/m5/answer.json",
+   "labs/mod-5-1/reference/m5/pipeline.py",
+   "labs/mod-5-1/reference/m5/backfill.py",
+   "labs/mod-5-1/reference/m5/monitor.sql",
+   "labs/mod-5-1/reference/m5/REPORT.md"
   ],
   "arg": "workspace",
   "arg_example": "~/bigco",
@@ -722,7 +734,12 @@
    "labs/mod-5-1/starter/m4/queries/dashboard.sql",
    "labs/mod-5-1/starter/m4/queries/stores.sql",
    "labs/mod-5-1/starter/m4/queries/finance.sql",
-   "labs/mod-5-1/starter/m4/queries/support.sql"
+   "labs/mod-5-1/starter/m4/queries/support.sql",
+   "labs/mod-5-1/starter/m5/answer.json",
+   "labs/mod-5-1/starter/m5/pipeline.py",
+   "labs/mod-5-1/starter/m5/backfill.py",
+   "labs/mod-5-1/starter/m5/monitor.sql",
+   "labs/mod-5-1/starter/m5/REPORT.md"
   ],
   "require_venv": true
  }
