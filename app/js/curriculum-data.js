@@ -9521,7 +9521,7 @@ window.CURRICULUM_DATA = [
      },
      {
       "title": {
-       "id": "Tumpukan data Amazon",
+       "id": "Stack data Amazon",
        "en": "The Amazon data stack"
       },
       "start": 13

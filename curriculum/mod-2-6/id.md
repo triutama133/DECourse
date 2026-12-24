@@ -1040,7 +1040,7 @@ Penghapusannya butuh beberapa menit. Daftarnya tidak boleh lagi menampilkan `kop
 
 **Yang kini bisa Anda katakan di wawancara:** "Saya men-deploy data lake dan pipeline Data Factory dengan Bicep, memberi factory akses least privilege lewat managed identity-nya, dan membuat muatan hariannya idempotent dengan retry dan satu folder per hari."
 
-## @part Tumpukan data Amazon
+## @part Stack data Amazon
 
 ## @lesson KopiKu di AWS sungguhan: S3, Glue, dan Athena {optional}
 > **Singkatnya:** Anda menaruh file KopiKu di S3, bekerja sebagai pengguna terbatas dan bukan login utama yang serba bisa, membersihkan data dengan SQL di Athena, dan melihat bagaimana tata letak tabel yang baik memangkas byte yang Anda bayar sampai ratusan kali. Sekitar 90 menit.
