@@ -1,0 +1,7 @@
+{
+  "BudgetName": "one-dollar-alarm",
+  "BudgetLimit": { "Amount": "1", "Unit": "USD" },
+  "TimeUnit": "MONTHLY",
+  "BudgetType": "COST",
+  "CostTypes": { "IncludeCredit": false, "IncludeRefund": false }
+}

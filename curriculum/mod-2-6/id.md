@@ -1040,6 +1040,149 @@ Penghapusannya butuh beberapa menit. Daftarnya tidak boleh lagi menampilkan `kop
 
 **Yang kini bisa Anda katakan di wawancara:** "Saya men-deploy data lake dan pipeline Data Factory dengan Bicep, memberi factory akses least privilege lewat managed identity-nya, dan membuat muatan hariannya idempotent dengan retry dan satu folder per hari."
 
+## @part Tumpukan data Amazon
+
+## @lesson KopiKu di AWS sungguhan: S3, Glue, dan Athena {optional}
+> **Singkatnya:** Anda menaruh file KopiKu di S3, bekerja sebagai pengguna terbatas dan bukan login utama yang serba bisa, membersihkan data dengan SQL di Athena, dan melihat bagaimana tata letak tabel yang baik memangkas byte yang Anda bayar sampai ratusan kali. Sekitar 90 menit.
+
+> **Status:** diukur di akun Free plan sungguhan (region Singapura) pada 24 Desember 2026.
+
+**Biayanya.** Pelanggan baru bisa memilih **Free plan**: kredit $100, sampai enam bulan, dan AWS tidak menagih Anda kecuali Anda melakukan upgrade. Sebagian orang diminta kartu pembayaran, sebagian tidak. Lab ini memakai kurang dari $0,05 dari kreditnya. Dua aturan: pilih **Free**, bukan Paid, dan jangan pernah menekan **Upgrade**. Kalau Anda sudah punya akun AWS lama, mungkin tidak ada Free plan-nya: tagihan sungguhan bisa terjadi, jadi baca saja materi ini dan berlatihlah di BigQuery.
+
+### Langkah 1: akun, masuk, dan alarm $1
+
+1. Daftar di `https://aws.amazon.com/free`, pilih **Free plan**, dan nyalakan langkah masuk kedua (MFA) untuk login utama. Kalau AWS berkata "not signed up" untuk sebuah layanan, akunnya masih diaktifkan: selesaikan langkah pendaftaran yang tersisa dan tunggu.
+2. Pasang perintah `aws` (Ubuntu dan WSL2; di macOS: `brew install awscli`):
+
+```bash
+sudo apt install -y unzip curl
+cd ~ && curl -o awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+unzip -q awscliv2.zip && sudo ./aws/install && rm -r aws awscliv2.zip
+```
+
+3. Masuk dengan login utama Anda. Halaman browser terbuka; tidak ada kata sandi atau key yang disimpan. Perintah terakhir harus menampilkan `"accountPlanType": "FREE"`:
+
+```bash
+aws configure set region ap-southeast-1 --profile kopiku-admin
+aws login --profile kopiku-admin
+aws freetier get-account-plan-state --profile kopiku-admin --region us-east-1
+```
+
+4. Pasang alarm **sebelum** membuat apa pun. Ganti `YOUR-EMAIL` dengan alamat e-mail Anda sendiri. Anda mendapat pesan ketika pemakaian satu bulan melewati $0,50, walaupun kreditnya masih membayarnya:
+
+```bash
+cd ~/projects/DECourse
+ID=$(aws sts get-caller-identity --profile kopiku-admin --query Account --output text)
+aws budgets create-budget --profile kopiku-admin --region us-east-1 --account-id $ID \
+  --budget file://labs/mod-2-6/aws/budget.json --notifications-with-subscribers \
+  '[{"Notification":{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":50},"Subscribers":[{"SubscriptionType":"EMAIL","Address":"YOUR-EMAIL"}]}]'
+```
+
+### Langkah 2: bangun lab dari satu file
+
+Baca `labs/mod-2-6/aws/stack.yaml`, lalu bangun. **CloudFormation** adalah sepupu Terraform (Modul 3.4) di AWS, dan **stack** adalah semua yang dibangunnya bersama-sama.
+
+```bash
+aws cloudformation deploy --profile kopiku-admin --stack-name kopiku-lab \
+  --template-file labs/mod-2-6/aws/stack.yaml --capabilities CAPABILITY_NAMED_IAM
+```
+
+Butuh sekitar satu menit dan membuat empat hal:
+
+- **Bucket S3**: penyimpanannya, tertutup dari internet.
+- **Database Glue**: **catalog**, yaitu daftar tabel. Ia tahu nama, kolom, dan tempatnya; datanya tetap di S3.
+- **Workgroup Athena**: tempat SQL berjalan. Athena tidak punya server yang harus dinyalakan: Anda membayar byte yang dibaca sebuah query. Workgroup ini menghentikan query yang membaca lebih dari 100 MB.
+- **Pengguna terbatas**, `kopiku-lab`.
+
+### Langkah 3: berhenti memakai login utama
+
+Login utama (**root**) bisa menghapus semuanya dan menutup akun, jadi tidak ada yang memakainya untuk pekerjaan harian.
+
+1. Di browser buka **IAM**, **Users**, `kopiku-lab`, **Security credentials**, **Enable console access**. Pilih kata sandi Anda sendiri dan biarkan "must create a new password" **tidak dicentang**.
+2. Buka **jendela privat** dan masuk di `https://YOUR-ACCOUNT-NUMBER.signin.aws.amazon.com/console` sebagai `kopiku-lab` (`echo $ID` menampilkan nomornya).
+3. Hubungkan terminal sebagai pengguna itu. Kalau yang terbuka jendela browser biasa, salin tautan dari terminal ke jendela privat, kalau tidak Anda menjadi root lagi:
+
+```bash
+aws configure set region ap-southeast-1 --profile kopiku
+aws login --profile kopiku
+aws sts get-caller-identity --profile kopiku
+aws s3 ls --profile kopiku
+```
+
+Perintah ketiga harus berakhir dengan `user/kopiku-lab`. Yang terakhir harus **gagal** dengan `AccessDenied`: pengguna ini boleh membuka bucket lab, tetapi melihat daftar bucket lain pun tidak boleh. Error yang memang Anda inginkan adalah hasil yang baik.
+
+### Langkah 4: file mentah, tabel pertama
+
+```bash
+aws s3 cp data/orders.csv s3://kopiku-lab-$ID/raw/orders/orders.csv --profile kopiku
+python3 labs/mod-2-6/aws/lab.py run labs/mod-2-6/aws/1_raw.sql
+```
+
+Anda seharusnya melihat `raw_rows=3634`. Tidak ada yang dimuat: **external table** hanya berkata "file di folder ini bentuknya seperti ini". Itulah bedanya dengan BigQuery dan Snowflake, yang memuat datanya lebih dulu.
+
+### Langkah 5: pesanan yang bersih, sebagai Iceberg
+
+Buka `labs/mod-2-6/aws/2_orders.sql`. File itu sudah bisa berjalan, tetapi masih ada empat TODO. Tulis dan jalankan pemeriksa setelah tiap TODO. Hasilnya tabel **Iceberg** (Modul 2.2) yang ditulis Athena ke bucket Anda sendiri.
+
+```bash
+python3 labs/mod-2-6/aws/lab.py run labs/mod-2-6/aws/2_orders.sql
+python3 labs/mod-2-6/aws/lab.py check
+```
+
+### Langkah 6: satu baris per hari
+
+Isi TODO 5 di `labs/mod-2-6/aws/3_daily_revenue.sql`, lalu:
+
+```bash
+python3 labs/mod-2-6/aws/lab.py run labs/mod-2-6/aws/3_daily_revenue.sql
+python3 labs/mod-2-6/aws/lab.py check
+```
+
+### Langkah 7: tagihannya, dalam byte
+
+```bash
+python3 labs/mod-2-6/aws/lab.py run labs/mod-2-6/aws/4_cost.sql
+```
+
+Pertanyaan yang sejenis, tiga kali. Hasil pengukuran kami:
+
+| Tabel | Byte yang dibaca | Dibanding CSV |
+|---|---|---|
+| CSV mentah | 195.075 | 1 |
+| Tabel Iceberg bersih (isinya Parquet) | 8.876 | 22 kali lebih sedikit |
+| Tabel bersih, satu hari | 298 | 655 kali lebih sedikit |
+
+Parquet hanya membaca kolom yang Anda minta; partisi hanya membaca hari yang Anda minta. Pada tabel sekecil ini tagihannya sama, karena Athena menghitung paling sedikit 10 MB per query. Pada 1 TB CSV, bedanya sekitar $5 dibanding beberapa sen, untuk setiap query, setiap hari.
+
+:::ask Query Athena di tabel CSV besar lambat dan mahal. Apa yang Anda ubah lebih dulu?
+@options
+memakai server lebih besar untuk Athena
+* simpan sebagai Parquet, dipartisi per tanggal
+menambahkan index di kolom customer_id di S3
+@why
+Athena menagih byte yang dibacanya, jadi buat ia membaca lebih sedikit: Parquet melewati kolom dan partisi melewati hari. Tidak ada server yang bisa dibesarkan dan tidak ada index yang bisa ditambahkan, karena tabelnya hanyalah file di S3.
+:::
+
+> 🛠 **Coba sendiri (90 menit, terminal dan browser, butuh akun AWS gratis).** Kerjakan langkah 1 sampai 7, lalu langkah 8 pada hari yang sama.
+>
+> **Seharusnya Anda melihat:** `10 passed, 0 failed`, dengan 3.582 pesanan, 30 hari, dan Rp 1.032.455.000: sama seperti di Lab 0.2 dan di semua cloud lainnya. Baris terakhirnya adalah **receipt** (tanda terima) untuk catatan atau README portofolio Anda. Tidak ada kode bukti aplikasi untuk ini, karena tidak semua orang bisa membuka akun.
+
+### Langkah 8: hapus hari ini juga, simpan alarmnya
+
+```bash
+aws s3 rm s3://kopiku-lab-$ID --recursive --profile kopiku-admin
+aws iam delete-login-profile --user-name kopiku-lab --profile kopiku-admin
+aws iam detach-user-policy --user-name kopiku-lab --policy-arn arn:aws:iam::aws:policy/IAMUserChangePassword --profile kopiku-admin
+aws cloudformation delete-stack --stack-name kopiku-lab --profile kopiku-admin
+aws cloudformation wait stack-delete-complete --stack-name kopiku-lab --profile kopiku-admin
+aws s3 ls --profile kopiku-admin
+aws logout --all
+```
+
+Daftar bucket-nya harus kosong. Perintah ketiga menghapus izin yang bisa ditambahkan browser saat Anda menyalakan kata sandinya; kalau jawabannya `NoSuchEntity`, memang tidak ada yang perlu dihapus, lanjutkan saja. Saat kami menguji tanpa baris itu, perintah wait berkata `DELETE_FAILED` dan penggunanya tertinggal: stack hanya bisa menghapus apa yang dibuatnya sendiri. Kalau Anda melihat itu, jalankan lagi tiga perintah pertama, lalu sisanya. Biarkan alarm $1-nya tetap ada: gratis.
+
+**Yang kini bisa Anda katakan di wawancara:** "Saya membangun lakehouse kecil di AWS dengan S3, Glue, dan Athena, men-deploy-nya dengan CloudFormation, bekerja dengan pengguna least privilege dan bukan root, serta memangkas byte yang dibaca 655 kali dengan Parquet dan partisi."
+
 ## @lab Lab: bagaimana warehouse menghemat pekerjaan
 Modelkan mekanisme modul ini dalam Python murni: micro-partition dengan zone map, pruning dan pemindaian, ukuran kualitas clustering, biaya query, gaya distribusi dan perpindahan data join, perencanaan bulk load, result cache, dan antrean query konkuren. Tesnya (42) memeriksa setiap aturan, dan memungkinkan Anda mereproduksi pengukuran kunci: query yang sama memindai 100 dari 100 partisi pada data acak dan sekitar 3 dari 100 pada data ter-cluster.
 

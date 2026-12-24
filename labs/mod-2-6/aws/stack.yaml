@@ -1,0 +1,61 @@
+# KopiKu on AWS, described in one file (CloudFormation, the AWS cousin of Terraform in Module 3.4).
+# Everything here is deleted together when you delete the stack.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "DataForge lab: S3, Glue catalog, Athena workgroup and a limited user for KopiKu"
+
+Resources:
+  # The storage. Bucket names must be unique in the whole world, so your account number is part of the name.
+  Lake:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "kopiku-lab-${AWS::AccountId}"
+      PublicAccessBlockConfiguration: # nobody on the internet can read it
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # The catalog: the list of tables. Glue stores only names, columns and places; the data stays in S3.
+  Catalog:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput: { Name: kopiku }
+
+  # The place where SQL runs. Athena bills per byte it reads, so this workgroup stops any query after 100 MB.
+  Workgroup:
+    Type: AWS::Athena::WorkGroup
+    Properties:
+      Name: kopiku
+      RecursiveDeleteOption: true
+      WorkGroupConfiguration:
+        BytesScannedCutoffPerQuery: 100000000
+        EnforceWorkGroupConfiguration: false
+        ResultConfiguration: { OutputLocation: !Sub "s3://${Lake}/results/" }
+
+  # The limited user. It can use the three things above, sign in from your terminal, and nothing else.
+  LabUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: kopiku-lab
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/SignInLocalDevelopmentAccess"]
+      Policies:
+        - PolicyName: kopiku-lab-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:ListBucket", "s3:GetBucketLocation", "s3:GetBucketPublicAccessBlock", "s3:ListBucketMultipartUploads"]
+                Resource: !GetAtt Lake.Arn
+              - Effect: Allow
+                Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
+                Resource: !Sub "${Lake.Arn}/*"
+              - Effect: Allow
+                Action: ["glue:GetDatabase", "glue:GetDatabases", "glue:GetTable", "glue:GetTables", "glue:CreateTable", "glue:UpdateTable", "glue:DeleteTable", "glue:GetPartitions"]
+                Resource:
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:database/kopiku"
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:table/kopiku/*"
+              - Effect: Allow
+                Action: ["athena:StartQueryExecution", "athena:GetQueryExecution", "athena:GetQueryResults", "athena:StopQueryExecution", "athena:GetWorkGroup"]
+                Resource: !Sub "arn:aws:athena:${AWS::Region}:${AWS::AccountId}:workgroup/kopiku"

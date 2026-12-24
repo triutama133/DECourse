@@ -1040,6 +1040,149 @@ Deleting takes some minutes. The list must not show `kopiku-lab` any more: **loo
 
 **What you can now say in an interview:** "I deployed a data lake and a Data Factory pipeline with Bicep, gave the factory least-privilege access through its managed identity, and made the daily load idempotent with retries and one folder per day."
 
+## @part The Amazon data stack
+
+## @lesson KopiKu on real AWS: S3, Glue and Athena {optional}
+> **In short:** You put the KopiKu file in S3, work as a limited user instead of the all-powerful main login, clean the data with SQL in Athena, and see how a good table layout cuts the bytes you pay for by hundreds of times. About 90 minutes.
+
+> **Status:** measured on a real Free plan account (Singapore region) on 24 December 2026.
+
+**What it costs.** New customers can choose the **Free plan**: $100 of credit, for up to six months, and AWS does not charge you unless you upgrade. Some people are asked for a payment card, some are not. This lab uses less than $0.05 of the credit. Two rules: choose **Free**, not Paid, and never press **Upgrade**. If you already have an older AWS account it may have no Free plan: then real charges are possible, so read this lesson and practise on BigQuery instead.
+
+### Step 1: account, sign-in and a $1 alarm
+
+1. Sign up at `https://aws.amazon.com/free`, choose the **Free plan**, and turn on the second sign-in step (MFA) for the main login. If AWS says "not signed up" for a service, the account is still being activated: finish any open sign-up step and wait.
+2. Install the `aws` command (Ubuntu and WSL2; on macOS: `brew install awscli`):
+
+```bash
+sudo apt install -y unzip curl
+cd ~ && curl -o awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+unzip -q awscliv2.zip && sudo ./aws/install && rm -r aws awscliv2.zip
+```
+
+3. Sign in with your main login. A browser page opens; no password or key is saved. The last command must show `"accountPlanType": "FREE"`:
+
+```bash
+aws configure set region ap-southeast-1 --profile kopiku-admin
+aws login --profile kopiku-admin
+aws freetier get-account-plan-state --profile kopiku-admin --region us-east-1
+```
+
+4. Set an alarm **before** you create anything. Put your own e-mail address in place of `YOUR-EMAIL`. You get a message when the use of one month passes $0.50, even while the credit still pays for it:
+
+```bash
+cd ~/projects/DECourse
+ID=$(aws sts get-caller-identity --profile kopiku-admin --query Account --output text)
+aws budgets create-budget --profile kopiku-admin --region us-east-1 --account-id $ID \
+  --budget file://labs/mod-2-6/aws/budget.json --notifications-with-subscribers \
+  '[{"Notification":{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":50},"Subscribers":[{"SubscriptionType":"EMAIL","Address":"YOUR-EMAIL"}]}]'
+```
+
+### Step 2: build the lab from one file
+
+Read `labs/mod-2-6/aws/stack.yaml`, then build it. **CloudFormation** is the AWS cousin of Terraform (Module 3.4), and a **stack** is everything it built together.
+
+```bash
+aws cloudformation deploy --profile kopiku-admin --stack-name kopiku-lab \
+  --template-file labs/mod-2-6/aws/stack.yaml --capabilities CAPABILITY_NAMED_IAM
+```
+
+It takes about a minute and makes four things:
+
+- **S3 bucket**: the storage, closed to the internet.
+- **Glue database**: the **catalog**, a list of tables. It knows names, columns and places; the data stays in S3.
+- **Athena workgroup**: the place where SQL runs. Athena has no server to start: you pay for the bytes a query reads. This workgroup stops any query that reads more than 100 MB.
+- **A limited user**, `kopiku-lab`.
+
+### Step 3: stop using the main login
+
+The main login (**root**) can delete everything and close the account, so nobody does daily work with it.
+
+1. In the browser open **IAM**, **Users**, `kopiku-lab`, **Security credentials**, **Enable console access**. Choose your own password and leave "must create a new password" **unticked**.
+2. Open a **private window** and sign in at `https://YOUR-ACCOUNT-NUMBER.signin.aws.amazon.com/console` as `kopiku-lab` (`echo $ID` shows the number).
+3. Connect the terminal as that user. If your normal browser window opens, copy the link from the terminal into the private window, or you will be root again:
+
+```bash
+aws configure set region ap-southeast-1 --profile kopiku
+aws login --profile kopiku
+aws sts get-caller-identity --profile kopiku
+aws s3 ls --profile kopiku
+```
+
+The third command must end with `user/kopiku-lab`. The last one must **fail** with `AccessDenied`: this user may open the lab's bucket but may not even list the others. An error you wanted is a good result.
+
+### Step 4: raw file, first table
+
+```bash
+aws s3 cp data/orders.csv s3://kopiku-lab-$ID/raw/orders/orders.csv --profile kopiku
+python3 labs/mod-2-6/aws/lab.py run labs/mod-2-6/aws/1_raw.sql
+```
+
+You should see `raw_rows=3634`. Nothing was loaded: an **external table** only says "the files in this folder look like this". That is the difference with BigQuery and Snowflake, where you load first.
+
+### Step 5: clean orders, as Iceberg
+
+Open `labs/mod-2-6/aws/2_orders.sql`. It runs as it is, but four TODOs are missing. Write them and run the checker after each one. The result is an **Iceberg** table (Module 2.2) that Athena writes into your own bucket.
+
+```bash
+python3 labs/mod-2-6/aws/lab.py run labs/mod-2-6/aws/2_orders.sql
+python3 labs/mod-2-6/aws/lab.py check
+```
+
+### Step 6: one row per day
+
+Fill in TODO 5 in `labs/mod-2-6/aws/3_daily_revenue.sql`, then:
+
+```bash
+python3 labs/mod-2-6/aws/lab.py run labs/mod-2-6/aws/3_daily_revenue.sql
+python3 labs/mod-2-6/aws/lab.py check
+```
+
+### Step 7: the bill, in bytes
+
+```bash
+python3 labs/mod-2-6/aws/lab.py run labs/mod-2-6/aws/4_cost.sql
+```
+
+The same kind of question, three times. We measured:
+
+| Table | Bytes scanned | Compared with the CSV |
+|---|---|---|
+| Raw CSV | 195,075 | 1 |
+| Clean Iceberg table (Parquet inside) | 8,876 | 22 times less |
+| Clean table, one day | 298 | 655 times less |
+
+Parquet reads only the column you ask for; the partition reads only the day you ask for. On a table this small the bill is the same, because Athena counts at least 10 MB per query. On 1 TB of CSV it is the difference between about $5 and some cents, for every query, every day.
+
+:::ask An Athena query on a big CSV table is slow and expensive. What do you change first?
+@options
+use a bigger server for the Athena queries
+* save it as Parquet, partitioned by the date
+add an index to the customer_id column in S3
+@why
+Athena bills the bytes it reads, so you make it read less: Parquet skips columns and partitions skip days. There is no server to make bigger and no index to add, because the table is only files in S3.
+:::
+
+> 🛠 **Try it (90 min, terminal and browser, needs a free AWS account).** Do steps 1 to 7, then step 8 on the same day.
+>
+> **You should see:** `10 passed, 0 failed`, with 3,582 orders, 30 days and Rp 1,032,455,000: the same as in Lab 0.2 and in every other cloud. The last line is a **receipt** for your notes or portfolio README. There is no app proof code for it, because not everybody can open an account.
+
+### Step 8: delete it today, keep the alarm
+
+```bash
+aws s3 rm s3://kopiku-lab-$ID --recursive --profile kopiku-admin
+aws iam delete-login-profile --user-name kopiku-lab --profile kopiku-admin
+aws iam detach-user-policy --user-name kopiku-lab --policy-arn arn:aws:iam::aws:policy/IAMUserChangePassword --profile kopiku-admin
+aws cloudformation delete-stack --stack-name kopiku-lab --profile kopiku-admin
+aws cloudformation wait stack-delete-complete --stack-name kopiku-lab --profile kopiku-admin
+aws s3 ls --profile kopiku-admin
+aws logout --all
+```
+
+The list of buckets must be empty. The third command removes a permission that the browser can add when you enable the password; if it answers `NoSuchEntity`, there was nothing to remove, go on. When we tested this without that line, the wait command said `DELETE_FAILED` and the user stayed behind: a stack can only delete what it made itself. If you see that, run the first three commands again, then the last ones. Keep the $1 alarm: it is free.
+
+**What you can now say in an interview:** "I built a small lakehouse on AWS with S3, Glue and Athena, deployed it with CloudFormation, worked with a least-privilege user instead of root, and cut the bytes scanned by a factor of 655 with Parquet and partitions."
+
 ## @lab Lab: how a warehouse saves work
 Model the mechanisms of this module in plain Python: micro-partitions with zone maps, pruning and scanning, a clustering-quality measure, query cost, distribution styles and join data movement, bulk-load planning, a result cache, and a queue of concurrent queries. The tests (42) check each rule, and let you reproduce the key measurement: the same query scanning 100 of 100 partitions on random data and about 3 of 100 on clustered data.
 
