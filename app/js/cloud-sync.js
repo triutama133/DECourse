@@ -347,6 +347,8 @@
       if (!btn) return;
       const l = label();
       btn.dataset.state = l.state;
+      const foot = doc.getElementById("footer-note");   // keep the footer honest about where progress is stored
+      if (foot) foot.textContent = core.signedIn ? T("Progres tersimpan di browser ini dan di akun Anda.", "Progress is stored in this browser and in your account.") : T("Progres tersimpan hanya di browser ini.", "Progress is stored only in this browser.");
       btn.querySelector(".cloud-icon").textContent = l.icon;
       btn.querySelector(".icon-btn-label").textContent = l.text;
       btn.title = core.signedIn ? T("Akun: ", "Account: ") + core.email : T("Masuk untuk menyimpan progres secara online", "Sign in to save your progress online");

@@ -43,6 +43,15 @@ python3 labs/mod-4-4/fetch_data.py            # menghasilkan tujuh file pengirim
 cp labs/mod-4-4/starter/jobs_pipeline.py ~/airflow-lab/jobs_pipeline.py
 ```
 
+**Python Anda 3.14 atau lebih baru?** Airflow versi ini tidak bisa dipasang di sana, dan blok di atas berhenti dengan `404 Client Error`. Buat environment dengan Python 3.12 (Python Anda sendiri tidak berubah), lalu lanjutkan dari baris `PYV=`:
+
+```bash
+# hanya jika python3 --version menampilkan 3.14 atau lebih baru: pakai ini SEBAGAI PENGGANTI baris "python3 -m venv ..." di atas
+source venv/bin/activate && python -m pip install uv
+uv venv --clear --seed --python 3.12 ~/airflow-lab/venv
+deactivate; source ~/airflow-lab/venv/bin/activate
+```
+
 Argumen `--constraint` mengunci versi dependensi yang telah teruji kompatibel secara resmi dengan Airflow; menginstal Airflow tanpa constraint file sering kali menimbulkan konflik versi library di Python. Proses instalasi memerlukan waktu sekitar 2 hingga 5 menit. Pemeriksaan penuh atas seluruh langkah memerlukan waktu sekitar dua menit, karena engine Airflow memerlukan beberapa detik untuk melakukan bootstrapping internal pada setiap pengujian run.
 
 Bantuan petunjuk tersedia dalam tiga level bertingkat (`--hint 1`, `2`, `3`). Luangkan waktu minimal 30 menit untuk menganalisis masalah sebelum meminta petunjuk. Menghadapi pesan error secara mandiri adalah cara terbaik melatih kemampuan membaca pesan diagnostik Airflow, keterampilan yang akan sangat sering Anda gunakan di lingkungan kerja produksi.

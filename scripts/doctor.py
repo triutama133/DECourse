@@ -279,13 +279,15 @@ def check_tools(r, mod):
     if need.get("terraform"):
         code, out = sh(["terraform", "version"])
         if code == 127:
-            r.bad("Terraform is not installed", "Module 3.4 lists the install steps (a single binary from releases.hashicorp.com).")
+            r.bad("Terraform is not installed", "Module 3.4, lab step 1, shows the install commands.")
         else:
             r.ok(out.splitlines()[0])
     if "docker" in need:
         code, out = sh(["docker", "info", "--format", "{{.ServerVersion}}"])
         if code == 127:
-            r.warn(f"Docker is not installed; {mod} uses it for {need['docker']}", "Install Docker Engine (Linux) or Docker Desktop (macOS, Windows), then run this again.")
+            r.warn(f"Docker is not installed; {mod} uses it for {need['docker']}", "Ubuntu, Debian, WSL:  sudo apt install -y docker.io docker-compose-v2 && sudo usermod -aG docker $USER",
+                   "   then log out and back in (on Windows: run  wsl --shutdown  in PowerShell and reopen Ubuntu)",
+                   "macOS:  install Docker Desktop and open it once.   Module 1.1, Lesson 6 has the steps.")
         elif code != 0 and "permission denied" in out.lower():
             r.bad("Docker is installed but this user may not use it",
                   "sudo usermod -aG docker $USER   then log out and back in (or restart)")
@@ -299,15 +301,16 @@ def check_tools(r, mod):
             check_database_url(r)
         else:
             r.bad("on Python 3.14 this lab needs PostgreSQL in Docker and DATABASE_URL (pgserver has no 3.14 build)",
+                  "(first time only; if you made kopiku-pg for an earlier module, run  docker start kopiku-pg  instead)",
                   "docker run -d --name kopiku-pg -e POSTGRES_PASSWORD=dev -p 5432:5432 pgvector/pgvector:pg16 -c wal_level=logical",
                   f"docker exec kopiku-pg psql -U postgres -c \"CREATE DATABASE {db}\"",
                   f"export DATABASE_URL=postgresql://postgres:dev@localhost:5432/{db}      (again in every new terminal)")
     if mod == "mod-3-2" and not os.environ.get("KAFKA_BOOTSTRAP"):
         r.warn("KAFKA_BOOTSTRAP is not set, so Part B (real Kafka) will be skipped",
-               "docker compose up -d redpanda   then   export KAFKA_BOOTSTRAP=localhost:9092")
+               "docker compose up -d redpanda   then   export KAFKA_BOOTSTRAP=localhost:19092")
     if mod == "mod-4-4" and sys.version_info >= (3, 14):
         r.bad("Airflow 3.1 does not install on Python 3.14",
-              "Make the capstone venv with Python 3.12 using uv (Module 4.4 shows it): uv venv --python 3.12 ~/airflow-lab/venv")
+              "Make the capstone venv with Python 3.12 using uv (Module 4.4 shows it): uv venv --clear --seed --python 3.12 ~/airflow-lab/venv")
     if mod == "mod-2-3":
         check_kopiku_db(r)
 

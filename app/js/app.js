@@ -1097,7 +1097,7 @@ class DataForgeApp {
     if (glBtn) { glBtn.textContent = this.l("Istilah", "Glossary"); document.getElementById("glossary-btn").setAttribute("aria-label", this.l("Glosarium: arti setiap istilah", "Glossary: what every term means")); }
     document.getElementById("search-btn").setAttribute("aria-label", this.l("Cari di seluruh kursus (Ctrl+K)", "Search the course (Ctrl+K)"));
     document.getElementById("menu-toggle").setAttribute("aria-label", this.l("Menu", "Menu"));
-    document.getElementById("footer-note").textContent = this.l("Progres tersimpan hanya di browser ini.", "Progress is stored only in this browser.");
+    document.getElementById("footer-note").textContent = window.cloud && window.cloud.enabled && window.cloud.core.signedIn ? this.l("Progres tersimpan di browser ini dan di akun Anda.", "Progress is stored in this browser and in your account.") : this.l("Progres tersimpan hanya di browser ini.", "Progress is stored only in this browser.");
     document.getElementById("footer-export").textContent = this.l("Ekspor progres", "Export progress");
     document.getElementById("footer-import").textContent = this.l("Impor progres", "Import progress");
     document.documentElement.lang = this.lang;
@@ -3692,7 +3692,7 @@ Hello from KopiKu</code></pre>
 
         ${step(6, this.l("Opsional: jalankan situs ini di komputer Anda", "Optional: run this site on your computer"), `
           ${cmd("python3 server.py")}
-          <p class="small muted">${this.l("Lalu buka http://localhost:3000. (localhost berarti komputer Anda sendiri; 3000 adalah port, pintu bernomor tempat server kursus ini mendengarkan.) Progres Anda disimpan di browser; gunakan Ekspor progres di bawah halaman untuk membuat cadangan.", "Then open http://localhost:3000. (localhost means your own computer; 3000 is the port, the numbered door the course server listens on.) Your progress is stored in the browser; use Export progress in the page footer to make a backup.")}</p>`)}
+          <p class="small muted">${this.l("Lalu buka http://localhost:3000. (localhost berarti komputer Anda sendiri; 3000 adalah port, pintu bernomor tempat server kursus ini mendengarkan.) <strong>Pilih satu alamat untuk belajar</strong> (situs online atau localhost) dan tetap di sana: masing-masing menyimpan progresnya sendiri di browser. Untuk pindah alamat atau membuat cadangan, pakai Ekspor progres dan Impor progres di bawah halaman. Di situs online, tombol Masuk juga menyimpan progres di akun Anda.", "Then open http://localhost:3000. (localhost means your own computer; 3000 is the port, the numbered door the course server listens on.) <strong>Pick one address to study on</strong> (the online site or localhost) and stay there: each keeps its own progress in the browser. To move between them or make a backup, use Export progress and Import progress in the page footer. On the online site, the Sign in button also saves progress in your account.")}</p>`)}
 
         ${step(7, this.l("Mulai belajar", "Start learning"), `
           <p>${this.l("Setiap modul memiliki empat bagian, dikerjakan berurutan: <strong>Materi</strong> (baca), <strong>Lab</strong> (tulis kode sampai tes hijau), <strong>Chaos</strong> (pelajari kegagalan produksi nyata), dan <strong>Kuis</strong> (lulus dengan 80%).", "Every module has four parts, done in order: <strong>Lessons</strong> (read), <strong>Lab</strong> (write code until the tests pass), <strong>Chaos</strong> (study a real production failure), and <strong>Quiz</strong> (pass at 80%).")}</p>

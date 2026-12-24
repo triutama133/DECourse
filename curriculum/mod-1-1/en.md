@@ -377,6 +377,22 @@ ENTRYPOINT ["python", "etl.py"]
 CMD ["/data/orders.csv"]
 ```
 
+### Install Docker (once)
+
+You need Docker for the optional last step of this module's lab, and later for Module 3.2 (and for Modules 1.3 and 3.5 if `python3 --version` says 3.14). Do it now or when a module asks for it.
+
+- **Ubuntu, Debian, and Ubuntu on Windows (WSL2):** run the two lines below. Then **log out and back in**, because the second line only counts for new sessions. On Windows, close Ubuntu, run `wsl --shutdown` in PowerShell, and open Ubuntu again.
+- **macOS:** install Docker Desktop from docker.com and open it once; it must be running whenever you use `docker`.
+
+```bash
+sudo apt install -y docker.io docker-compose-v2
+sudo usermod -aG docker $USER
+```
+
+Check it with `docker run --rm hello-world`: you should see `Hello from Docker!`. `permission denied` means you have not logged out and in yet.
+
+### Build and run it
+
 Build and run it, mounting a data folder from your computer into the container read-only:
 
 ```bash

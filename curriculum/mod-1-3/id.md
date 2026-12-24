@@ -1082,7 +1082,7 @@ Bagian A: sepuluh pertanyaan analitik yang dijawab dengan window function dan CT
 1. **Bagian A: buat prototipe di browser, simpan secara lokal.** Anda bisa membuat prototipe dan menguji query Bagian A mana pun di **SQL Sandbox** browser (pilih tantangan bertanda untuk modul ini, `ch-3`, `ch-4`, dan `w-1`..`w-8`: total berjalan, pesanan terbaru, hari sejak pesanan sebelumnya, porsi terhadap total, peringkat dengan nilai kembar, rata-rata bergerak, kuartil, pohon kategori, gaps-and-islands, dan sessionization, lalu klik "Periksa jawaban"; setiap tantangan otomatis berpindah ke dataset yang tepat). Untuk menyelesaikan modul dan menghasilkan kode bukti penyelesaian, simpan kesepuluh query Bagian A (`ch-3`, `ch-4`, `w-1`..`w-8`) di bawah penandanya di `labs/mod-1-3/answers.sql`.
 2. **Bagian A: verifikasi secara lokal.** Jalankan `python3 labs/mod-1-3/check.py`. Pemeriksa ini membandingkan hasil Anda di `labs/mod-1-3/answers.sql` dengan referensi memakai SQLite bawaan Python (tanpa instalasi tambahan).
 3. Jangan lewatkan *mengapa*-nya: untuk total berjalan, coba frame bawaan dan frame `ROWS` eksplisit dan lihat bedanya pada baris kembar; untuk peringkat, coba ketiga fungsi peringkat.
-4. **Bagian B, persiapan.** Pasang requirement (PostgreSQL tertanam sudah termasuk; tidak perlu Docker):
+4. **Bagian B, persiapan.** Pasang requirement (PostgreSQL tertanam sudah termasuk; tidak perlu Docker, **kecuali `python --version` menampilkan 3.14**: kalau begitu jalankan dulu `python3 scripts/doctor.py mod-1-3` dan ikuti baris FIX-nya, yang menyalakan PostgreSQL di Docker):
 
 ```bash
 python -m pip install -r labs/mod-1-3/explain/requirements.txt

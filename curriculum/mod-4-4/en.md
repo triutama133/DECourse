@@ -43,6 +43,15 @@ python3 labs/mod-4-4/fetch_data.py            # generates the seven deliveries a
 cp labs/mod-4-4/starter/jobs_pipeline.py ~/airflow-lab/jobs_pipeline.py
 ```
 
+**Is your Python 3.14 or newer?** This Airflow does not install on it, and the block above stops with `404 Client Error`. Make the environment with Python 3.12 instead (your own Python stays as it is), then continue with the `PYV=` line:
+
+```bash
+# only if python3 --version says 3.14 or newer: use this INSTEAD of the "python3 -m venv ..." line above
+source venv/bin/activate && python -m pip install uv
+uv venv --clear --seed --python 3.12 ~/airflow-lab/venv
+deactivate; source ~/airflow-lab/venv/bin/activate
+```
+
 The `--constraint` file pins the versions Airflow was tested with; installing Airflow without it often ends in conflicts. Expect 2 to 5 minutes. A full check of all five steps takes about two minutes, because Airflow needs several seconds to start for every run.
 
 Hints come in three levels (`--hint 1`, `2`, `3`). Try for at least 30 minutes before you ask. Struggling is how you learn to read Airflow's error messages, and you will read many of them at work.

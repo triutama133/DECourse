@@ -1082,7 +1082,7 @@ Part A: ten analytical questions answered with window functions and a recursive 
 1. **Part A: prototype in the browser, save locally.** You can prototype and test any Part A query in the browser **SQL Sandbox** (pick a challenge tagged for this module, `ch-3`, `ch-4`, and `w-1`..`w-8`: running total, latest order, days since previous order, share of total, ranking with ties, moving average, quartiles, category tree, gaps-and-islands, and sessionization, and click "Check my answer"; each challenge switches to the right dataset for you). To complete the module and generate a proof code, save all 10 Part A queries (`ch-3`, `ch-4`, `w-1`..`w-8`) under their markers in `labs/mod-1-3/answers.sql`.
 2. **Part A: verify locally.** Run `python3 labs/mod-1-3/check.py`. It compares your results in `labs/mod-1-3/answers.sql` with the reference using Python's built-in SQLite (no extra installation needed).
 3. Do not skip the *why*: for the running total, try the default frame and the explicit `ROWS` frame and see the difference on tied rows; for ranking, try all three ranking functions.
-4. **Part B, setup.** Install the requirements (an embedded PostgreSQL is included; no Docker needed):
+4. **Part B, setup.** Install the requirements (an embedded PostgreSQL is included; no Docker needed, **unless `python --version` says 3.14**: then first run `python3 scripts/doctor.py mod-1-3` and follow its FIX lines, which start PostgreSQL in Docker for you):
 
 ```bash
 python -m pip install -r labs/mod-1-3/explain/requirements.txt

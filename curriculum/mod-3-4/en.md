@@ -658,7 +658,18 @@ Part A: finish a Terraform configuration until an offline plan proves the bucket
 ### @steps
 > Already finished Parts A and B during Practice Pauses 1–4? Skip straight to Step 7 and Practice Pause 5 to verify both suites and generate your proof token.
 
-1. Install pytest and the Terraform CLI (1.5 or newer, from developer.hashicorp.com/terraform/install, or OpenTofu). Reuse the heavy provider download across runs:
+1. Install the Terraform CLI (1.5 or newer). It is one single program file:
+
+```bash
+# Ubuntu, Debian and WSL2. macOS: brew tap hashicorp/tap && brew install hashicorp/tap/terraform
+sudo apt install -y unzip curl
+cd ~ && curl -LO https://releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_linux_$(dpkg --print-architecture).zip
+unzip -o terraform_1.17.2_linux_*.zip terraform && sudo mv terraform /usr/local/bin/ && rm terraform_1.17.2_linux_*.zip
+terraform version                  # Terraform v1.17.2
+cd ~/projects/DECourse             # back to the course folder
+```
+
+   Then, with the course venv active, install pytest and reuse the heavy provider download (about 650 MB) across runs:
 
 ```bash
 python -m pip install -r labs/mod-3-4/requirements.txt

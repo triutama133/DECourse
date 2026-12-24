@@ -377,6 +377,22 @@ ENTRYPOINT ["python", "etl.py"]
 CMD ["/data/orders.csv"]
 ```
 
+### Memasang Docker (sekali saja)
+
+Anda butuh Docker untuk langkah terakhir (opsional) lab modul ini, dan nanti untuk Modul 3.2 (serta Modul 1.3 dan 3.5 jika `python3 --version` menampilkan 3.14). Pasang sekarang, atau nanti ketika sebuah modul memintanya.
+
+- **Ubuntu, Debian, dan Ubuntu di Windows (WSL2):** jalankan dua baris di bawah. Lalu **logout dan login lagi**, karena baris kedua hanya berlaku untuk sesi baru. Di Windows, tutup Ubuntu, jalankan `wsl --shutdown` di PowerShell, lalu buka Ubuntu lagi.
+- **macOS:** pasang Docker Desktop dari docker.com dan buka sekali; ia harus menyala setiap kali Anda memakai `docker`.
+
+```bash
+sudo apt install -y docker.io docker-compose-v2
+sudo usermod -aG docker $USER
+```
+
+Periksa dengan `docker run --rm hello-world`: Anda seharusnya melihat `Hello from Docker!`. `permission denied` berarti Anda belum logout dan login lagi.
+
+### Bangun dan jalankan
+
 Bangun dan jalankan, dengan memasang (mount) folder data dari komputer Anda ke dalam container secara read-only:
 
 ```bash

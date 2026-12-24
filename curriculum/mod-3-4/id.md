@@ -657,7 +657,18 @@ Lab ini terbagi menjadi dua bagian: Bagian A melengkapi konfigurasi Terraform hi
 ### @steps
 > Sudah menyelesaikan Bagian A dan B lewat Jeda Praktik 1–4? Langsung loncat ke Langkah 7 dan Jeda Praktik 5 untuk memverifikasi kedua suite pengujian dan menghasilkan kode bukti.
 
-1. Instal pytest dan Terraform CLI (versi 1.5 atau lebih baru; atau OpenTofu). Pasang direktori cache plugin agar proses pengunduhan provider tidak diulang berkali-kali:
+1. Pasang Terraform CLI (versi 1.5 atau lebih baru). Ia hanya satu file program:
+
+```bash
+# Ubuntu, Debian, dan WSL2. macOS: brew tap hashicorp/tap && brew install hashicorp/tap/terraform
+sudo apt install -y unzip curl
+cd ~ && curl -LO https://releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_linux_$(dpkg --print-architecture).zip
+unzip -o terraform_1.17.2_linux_*.zip terraform && sudo mv terraform /usr/local/bin/ && rm terraform_1.17.2_linux_*.zip
+terraform version                  # Terraform v1.17.2
+cd ~/projects/DECourse             # kembali ke folder kursus
+```
+
+   Lalu, dengan venv kursus aktif, pasang pytest dan simpan unduhan provider yang besar (sekitar 650 MB) agar tidak diulang:
 
 ```bash
 python -m pip install -r labs/mod-3-4/requirements.txt
