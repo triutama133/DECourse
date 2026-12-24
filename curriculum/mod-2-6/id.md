@@ -924,7 +924,7 @@ Activity saling meneruskan nilai dengan ekspresi seperti `@{activity('LookupOldW
 
 Microsoft menerbitkan rencana migrasi dan *Fabric Migration Assistant* untuk memindahkan Synapse dedicated SQL pool ke Fabric Warehouse, yang menunjukkan arah platformnya: harapkan sistem Synapse yang sudah ada di pekerjaan brownfield dan Fabric di proyek baru.
 
-**Berlatih tanpa akun perusahaan.** Bagian Azure dan Fabric di pelajaran ini tidak dijalankan untuk kursus ini, karena butuh akun. Pilihan Anda: **trial Fabric** memberi akses gratis selama 60 hari (sebagai kapasitas F4 atau F64); **Azure for Students** memberi kredit US$100 tanpa kartu kredit, memakai alamat e-mail akademik; akun Azure biasa memberi beberapa layanan gratis selama 12 bulan pertama. Sisanya berjalan lokal: T-SQL di Docker (Modul 1.3), tabel Delta dengan `deltalake` (Modul 2.2), Power BI Desktop di Windows (Modul 1.4), dan pola Data Factory di bawah.
+**Berlatih tanpa akun perusahaan.** Materi berikutnya menjalankan Data Factory dan data lake di akun Azure sungguhan. Bagian Fabric dan Synapse di materi ini tidak dijalankan untuk kursus ini. Pilihan Anda: **trial Fabric** memberi akses gratis selama 60 hari (sebagai kapasitas F4 atau F64); **Azure for Students** memberi kredit US$100 tanpa kartu kredit, memakai alamat e-mail akademik; akun Azure biasa memberi beberapa layanan gratis selama 12 bulan pertama. Sisanya berjalan lokal: T-SQL di Docker (Modul 1.3), tabel Delta dengan `deltalake` (Modul 2.2), Power BI Desktop di Windows (Modul 1.4), dan pola Data Factory di bawah.
 
 **Mewarisi alat ETL berbasis GUI.** Selain Data Factory, lowongan menyebut **SSIS** (SQL Server Integration Services, 6,1%), **Talend** (4,7%), **Informatica** (4,1%), dan **Pentaho** (2,0%); jika Data Factory dan konektor terkelola seperti Fivetran ikut dihitung, **30,2%** menyebut setidaknya satu alat semacam ini. Anda lebih sering merawat atau memigrasikan alat ini daripada memulai dengannya, dan semuanya punya bentuk yang sama:
 - **Koneksi** (*connection manager* di SSIS, *linked service* di ADF): di mana setiap sumber dan target berada. Daftar dulu semuanya; itulah lineage Anda.
@@ -938,6 +938,107 @@ Paket SSIS adalah file `.dtsx`, yaitu XML: Anda bisa mencarinya dengan `grep` un
 > 🛠 **Coba sendiri (25 menit, SQL Server di Docker dari Modul 1.3).** Tutorial Microsoft *Incrementally copy a table using Azure portal* membangun pola ADF yang paling umum: dua activity **Lookup** membaca watermark lama (dari `watermarktable`) dan yang baru (`MAX(LastModifytime)` dari sumber), activity **Copy** menyalin baris dengan `LastModifytime > lama AND <= baru`, dan activity **Stored Procedure**, `usp_write_watermark`, menyimpan watermark baru. Buat `data_source_table` dari tutorial itu (5 orang, diubah 2017-09-01 sampai 2017-09-05), `watermarktable`-nya (mulai 2010-01-01), dan `usp_write_watermark` di database `kopiku` Anda. Lalu tulis `usp_run_pipeline @run_no` yang menjalankan keempat activity secara berurutan, menyalin ke tabel `sink_copy` yang mencatat `run_no`. Jalankan; tambahkan baris 6 (2017-09-06 02:23) dan 7 (2017-09-07 09:01) dari tutorial dan jalankan lagi; jalankan sekali lagi tanpa perubahan. Terakhir, sisipkan baris 8 dengan `LastModifytime` 2017-09-06 23:00, seolah-olah tertahan di suatu tempat, dan jalankan untuk keempat kalinya. Bandingkan baris di sumber dengan baris yang tersalin.
 >
 > **Seharusnya Anda melihat:** run 1 memindahkan watermark dari `2010-01-01` ke `2017-09-05 08:06` dan menyalin `5` baris, run 2 menyalin `2`, run 3 menyalin `0`. Run 4 juga menyalin `0`: baris 8 bertanda waktu sebelum watermark yang tersimpan (`2017-09-07 09:01`), sehingga sumber berakhir dengan `8` baris dan salinan dengan `7`, dan tidak ada error yang memberi tahu Anda. Watermark memercayai jam milik sumber. Ini masalah "ties dan late updates" di Modul 1.6, dan obatnya sama: baca ulang sedikit tumpang tindih sebelum watermark dan buat pemuatannya idempoten, atau pilih menurut waktu baris dimuat alih-alih timestamp bisnis, seperti model dbt di Modul 2.3. Diukur pada SQL Server 2025 (17.0) di Docker.
+
+## @lesson KopiKu di Azure sungguhan: data lake dan Data Factory {optional}
+> **Singkatnya:** Anda membangun data lake dan pipeline Data Factory di Azure sungguhan dari satu file, melihat pipeline-nya gagal karena tidak punya izin, memperbaikinya, dan mengubah CSV KopiKu menjadi Parquet. Sekitar 90 menit. Yang ini butuh kartu pembayaran untuk mendaftar.
+
+> **Status:** diukur di akun gratis sungguhan (region Singapura) pada 24 Desember 2026.
+
+**Biayanya, dan soal kartu.** Azure meminta nomor telepon dan kartu kredit atau debit (bukan prabayar) untuk memeriksa siapa Anda, dengan penahanan sementara sekitar $1. Anda mendapat kredit $200 untuk 30 hari. Menurut daftar harga Microsoft, satu kali jalan pipeline ini sekitar $0,02, jadi seluruh lab tetap di bawah $1 dari kredit itu. **Kalau Anda tidak ingin memberikan kartu, lewati materi ini**: membacanya sudah cukup untuk mengikuti wawancara kerja, dan polanya bisa dijalankan lokal di materi sebelumnya.
+
+Tiga aturan menjaganya tetap gratis: jangan pernah menekan **Upgrade** atau **Remove spending limit**, buat semuanya di satu resource group, dan hapus group itu pada hari yang sama.
+
+### Langkah 1: akun dan masuk
+
+1. Daftar di `https://azure.microsoft.com/free` dan pilih **free account**, bukan pay-as-you-go.
+2. Pasang perintah `az` (di macOS: `brew install azure-cli`), lalu tutup dan buka lagi terminalnya:
+
+```bash
+cd ~/projects/DECourse && source venv/bin/activate
+python -m pip install uv duckdb
+uv tool install --python 3.12 --prerelease allow azure-cli
+uv tool update-shell
+```
+
+3. Masuk (halaman browser terbuka; tekan Enter kalau terminal meminta Anda memilih subscription) dan periksa jaring pengaman Anda:
+
+```bash
+az login
+az rest --method get --url "https://management.azure.com/subscriptions/$(az account show --query id -o tsv)?api-version=2022-12-01" --query subscriptionPolicies.spendingLimit
+```
+
+Perintah kedua harus mencetak `"On"`: saat kreditnya habis, Azure menghentikan layanan Anda, bukan menagih kartunya. Kalau tercetak `"Off"`, berhenti di sini.
+
+### Langkah 2: bangun semuanya dari satu file
+
+Buka `labs/mod-2-6/azure/main.bicep` dan baca komentarnya. **Bicep** adalah bahasa Azure untuk infrastructure as code, seperti Terraform di Modul 3.4. File itu menggambarkan sebuah **storage account** dengan dua container (`raw` dan `clean`) dan sebuah **Data Factory** dengan bagian-bagian dari materi sebelumnya: satu linked service, dua dataset, dan pipeline dengan satu Copy activity. Bangun, lalu unggah pesanannya:
+
+```bash
+az group create -n kopiku-lab -l southeastasia
+az deployment group create -g kopiku-lab -n kopiku -f labs/mod-2-6/azure/main.bicep --query properties.provisioningState
+LAKE=$(az storage account list -g kopiku-lab --query '[0].name' -o tsv)
+az storage blob upload --account-name $LAKE -c raw -n orders.csv -f data/orders.csv --auth-mode key --overwrite
+```
+
+Pembangunan pertama butuh dua sampai tiga menit dan mencetak `"Succeeded"`. **Resource group** adalah folder untuk semua isi satu proyek: Anda menghapus foldernya, dan semua isinya hilang. Pipeline-nya bisa dilihat di browser di `https://adf.azure.com`.
+
+### Langkah 3: jalankan, dan baca errornya
+
+```bash
+python3 labs/mod-2-6/azure/lab.py run 2026-01-31
+```
+
+Ia gagal setelah sekitar 40 detik, dan itu disengaja: `AdlsGen2ForbiddenError`. Factory-nya ada dan file-nya ada, tetapi belum ada yang memberi tahu lake bahwa factory ini boleh membukanya. Ini salah satu error yang paling umum di minggu pertama memakai Azure, jadi baca sekali dengan tenang: container mana, path mana, `Forbidden`.
+
+### Langkah 4: beri izin yang tepat, dan tidak lebih
+
+Kerjakan TODO 1 di `main.bicep`: hapus `//` di depan baris-barisnya dan pilih role-nya. Factory punya **managed identity**, akun milik mesin itu sendiri. Anda memberi identitas itu sebuah role di lake, jadi tidak ada kata sandi atau key di dalam pipeline yang bisa bocor.
+
+```bash
+az deployment group create -g kopiku-lab -n kopiku -f labs/mod-2-6/azure/main.bicep --query properties.provisioningState
+python3 labs/mod-2-6/azure/lab.py run 2026-01-31
+python3 labs/mod-2-6/azure/lab.py check
+```
+
+**Masih `Forbidden`?** Izin baru bisa butuh beberapa menit untuk sampai. Kalau pemeriksa berkata `PASS` untuk langkah 4, file Anda sudah benar: tunggu dua sampai lima menit lalu jalankan pipeline-nya lagi.
+
+### Langkah 5: retry, dan satu folder per hari
+
+Kerjakan TODO 2 dan TODO 3, bangun lagi, dan jalankan hari yang sama **dua kali**:
+
+```bash
+az deployment group create -g kopiku-lab -n kopiku -f labs/mod-2-6/azure/main.bicep --query properties.provisioningState
+python3 labs/mod-2-6/azure/lab.py run 2026-01-31
+python3 labs/mod-2-6/azure/lab.py run 2026-01-31
+python3 labs/mod-2-6/azure/lab.py check
+```
+
+Saat kami mengujinya, retry langsung berguna: kami mengerjakan langkah 4 dan 5 sekaligus, dan izin barunya belum sampai ke mana-mana, jadi percobaan pertama masih `Forbidden`. Retry 30 detik kemudian menyalin `3634` baris, dan pipeline-nya selesai dengan baik tanpa ada yang harus terjaga. Dua kali jalan untuk satu hari tetap menghasilkan satu file berisi `3634` baris, karena keduanya menulis ke path yang sama: pipeline-nya idempotent (Modul 1.2). File Parquet-nya 85 KB, CSV-nya 195 KB.
+
+:::ask Pipeline berkata Forbidden pada lake. Apa yang Anda berikan kepada factory?
+@options
+key storage account, disimpan di dalam linked service
+* role yang bisa menulis file, hanya di satu lake ini
+role Owner di subscription, supaya tidak pernah gagal
+@why
+Role di satu lake cukup untuk pekerjaannya dan tidak lebih. Key yang disimpan membuka seluruh storage account bagi siapa pun yang membacanya, dan Owner di subscription membuat satu pipeline rusak bisa menghapus semuanya. "Least privilege" adalah istilah wawancaranya.
+:::
+
+> 🛠 **Coba sendiri (90 menit, terminal dan browser, butuh akun Azure gratis dengan kartu).** Kerjakan langkah 1 sampai 5, lalu langkah 6 pada hari yang sama.
+>
+> **Seharusnya Anda melihat:** `7 passed, 0 failed`. Pemeriksa mengunduh file Parquet Anda, membersihkannya dengan aturan Lab 0.2, dan mendapat 3.582 pesanan dan Rp 1.032.455.000. Baris terakhirnya adalah **receipt** (tanda terima) untuk catatan atau README portofolio Anda. Tidak ada kode bukti aplikasi untuk ini, karena tidak semua orang bisa membuka akun.
+
+### Langkah 6: hapus hari ini juga
+
+```bash
+az group delete -n kopiku-lab --yes
+az group list --query '[].name'
+az logout
+```
+
+Penghapusannya butuh beberapa menit. Daftarnya tidak boleh lagi menampilkan `kopiku-lab`: **lihat, jangan mengira-ngira**. Kebanyakan tagihan cloud yang mengejutkan berasal dari sesuatu yang lupa dihapus.
+
+**Yang kini bisa Anda katakan di wawancara:** "Saya men-deploy data lake dan pipeline Data Factory dengan Bicep, memberi factory akses least privilege lewat managed identity-nya, dan membuat muatan hariannya idempotent dengan retry dan satu folder per hari."
 
 ## @lab Lab: bagaimana warehouse menghemat pekerjaan
 Modelkan mekanisme modul ini dalam Python murni: micro-partition dengan zone map, pruning dan pemindaian, ukuran kualitas clustering, biaya query, gaya distribusi dan perpindahan data join, perencanaan bulk load, result cache, dan antrean query konkuren. Tesnya (42) memeriksa setiap aturan, dan memungkinkan Anda mereproduksi pengukuran kunci: query yang sama memindai 100 dari 100 partisi pada data acak dan sekitar 3 dari 100 pada data ter-cluster.

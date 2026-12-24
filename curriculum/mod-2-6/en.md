@@ -924,7 +924,7 @@ Activities pass values with expressions such as `@{activity('LookupOldWaterMarkA
 
 Microsoft publishes a migration plan and a *Fabric Migration Assistant* for moving Synapse dedicated SQL pools to Fabric Warehouse, which tells you which way the platform is heading: expect existing Synapse systems in brownfield jobs and Fabric in new projects.
 
-**Practising without a company account.** The Azure and Fabric parts of this lesson were not run for this course, because they need an account. Your options: a **Fabric trial** gives free access for 60 days (as an F4 or F64 capacity); **Azure for Students** gives US$100 of credit with no credit card, using an academic e-mail address; a normal Azure account gives some services free for the first 12 months. Everything else runs locally: T-SQL in Docker (Module 1.3), Delta tables with `deltalake` (Module 2.2), Power BI Desktop on Windows (Module 1.4), and the Data Factory pattern below.
+**Practising without a company account.** The next lesson runs Data Factory and a data lake on a real Azure account. The Fabric and Synapse parts of this lesson were not run for this course. Your options: a **Fabric trial** gives free access for 60 days (as an F4 or F64 capacity); **Azure for Students** gives US$100 of credit with no credit card, using an academic e-mail address; a normal Azure account gives some services free for the first 12 months. Everything else runs locally: T-SQL in Docker (Module 1.3), Delta tables with `deltalake` (Module 2.2), Power BI Desktop on Windows (Module 1.4), and the Data Factory pattern below.
 
 **Inheriting a GUI ETL tool.** Besides Data Factory, postings name **SSIS** (SQL Server Integration Services, 6.1%), **Talend** (4.7%), **Informatica** (4.1%) and **Pentaho** (2.0%); counting Data Factory and managed connectors such as Fivetran, **30.2%** name at least one tool of this kind. You will more often maintain or migrate these than start with them, and they share one shape:
 - **Connections** (SSIS *connection managers*, ADF *linked services*): where each source and target lives. List them first; they are your lineage.
@@ -938,6 +938,107 @@ An SSIS package is a `.dtsx` file, which is XML: you can search it with `grep` f
 > 🛠 **Try it (25 min, SQL Server in Docker from Module 1.3).** Microsoft's tutorial *Incrementally copy a table using Azure portal* builds the most common ADF pattern: two **Lookup** activities read the old watermark (from a `watermarktable`) and the new one (`MAX(LastModifytime)` of the source), a **Copy** activity copies the rows with `LastModifytime > old AND <= new`, and a **Stored Procedure** activity, `usp_write_watermark`, saves the new watermark. Create the tutorial's `data_source_table` (5 people, modified 2017-09-01 to 2017-09-05), its `watermarktable` (starting at 2010-01-01) and `usp_write_watermark` in your `kopiku` database. Then write `usp_run_pipeline @run_no` that does the four activities in order, copying into a `sink_copy` table that records `run_no`. Run it; add the tutorial's rows 6 (2017-09-06 02:23) and 7 (2017-09-07 09:01) and run again; run once more with no change. Last, insert row 8 with `LastModifytime` 2017-09-06 23:00, as if it had been held up somewhere, and run a fourth time. Compare the rows in the source with the rows copied.
 >
 > **You should see:** run 1 moves the watermark from `2010-01-01` to `2017-09-05 08:06` and copies `5` rows, run 2 copies `2`, run 3 copies `0`. Run 4 also copies `0`: row 8 is stamped before the saved watermark (`2017-09-07 09:01`), so the source ends with `8` rows and the copy with `7`, and no error tells you. A watermark trusts the source's clock. This is the "ties and late updates" problem of Module 1.6, and the cure is the same: re-read a small overlap before the watermark and make the load idempotent, or select by the time rows were loaded rather than a business timestamp, as the dbt model of Module 2.3 does. Measured on SQL Server 2025 (17.0) in Docker.
+
+## @lesson KopiKu on real Azure: a data lake and Data Factory {optional}
+> **In short:** You build a data lake and a Data Factory pipeline on real Azure from one file, watch the pipeline fail because it has no permission, fix that, and turn the KopiKu CSV into Parquet. About 90 minutes. This one needs a payment card for the sign-up.
+
+> **Status:** measured on a real free account (Singapore region) on 24 December 2026.
+
+**What it costs, and the card.** Azure asks for a phone number and a credit or debit card (not prepaid) to check who you are, with a temporary hold of about $1. You get $200 of credit for 30 days. By Microsoft's price list, one run of this pipeline costs about $0.02, so the whole lab stays under $1 of that credit. **If you do not want to give a card, skip this lesson**: reading it is enough to follow a job interview, and the pattern runs locally in the previous lesson.
+
+Three rules keep it free: never press **Upgrade** or **Remove spending limit**, make everything in one resource group, and delete that group on the same day.
+
+### Step 1: account and sign-in
+
+1. Sign up at `https://azure.microsoft.com/free` and choose the **free account**, not pay-as-you-go.
+2. Install the `az` command (on macOS: `brew install azure-cli`), then close and reopen the terminal:
+
+```bash
+cd ~/projects/DECourse && source venv/bin/activate
+python -m pip install uv duckdb
+uv tool install --python 3.12 --prerelease allow azure-cli
+uv tool update-shell
+```
+
+3. Sign in (a browser page opens; press Enter if the terminal asks you to choose a subscription) and check your safety net:
+
+```bash
+az login
+az rest --method get --url "https://management.azure.com/subscriptions/$(az account show --query id -o tsv)?api-version=2022-12-01" --query subscriptionPolicies.spendingLimit
+```
+
+The second command must print `"On"`: when the credit is finished, Azure stops your services instead of charging the card. If it prints `"Off"`, stop here.
+
+### Step 2: build everything from one file
+
+Open `labs/mod-2-6/azure/main.bicep` and read the comments. **Bicep** is Azure's language for infrastructure as code, like Terraform in Module 3.4. The file describes a **storage account** with two containers (`raw` and `clean`) and a **Data Factory** with the pieces of the previous lesson: a linked service, two datasets and a pipeline with one Copy activity. Build it, then upload the orders:
+
+```bash
+az group create -n kopiku-lab -l southeastasia
+az deployment group create -g kopiku-lab -n kopiku -f labs/mod-2-6/azure/main.bicep --query properties.provisioningState
+LAKE=$(az storage account list -g kopiku-lab --query '[0].name' -o tsv)
+az storage blob upload --account-name $LAKE -c raw -n orders.csv -f data/orders.csv --auth-mode key --overwrite
+```
+
+The first build takes two to three minutes and prints `"Succeeded"`. A **resource group** is a folder for everything in one project: you delete the folder, and everything in it is gone. You can look at the pipeline in the browser at `https://adf.azure.com`.
+
+### Step 3: run it, and read the error
+
+```bash
+python3 labs/mod-2-6/azure/lab.py run 2026-01-31
+```
+
+It fails after about 40 seconds, on purpose: `AdlsGen2ForbiddenError`. The factory exists and the file exists, but nobody told the lake that this factory may open it. This is one of the most common errors in a first week with Azure, so read it once calmly: which container, which path, `Forbidden`.
+
+### Step 4: give the right permission, and not more
+
+Do TODO 1 in `main.bicep`: remove the `//` in front of the lines and choose the role. The factory has a **managed identity**, an account that belongs to the machine. You give that identity a role on the lake, so there is no password or key in the pipeline that somebody could leak.
+
+```bash
+az deployment group create -g kopiku-lab -n kopiku -f labs/mod-2-6/azure/main.bicep --query properties.provisioningState
+python3 labs/mod-2-6/azure/lab.py run 2026-01-31
+python3 labs/mod-2-6/azure/lab.py check
+```
+
+**Still `Forbidden`?** A new permission can take some minutes to arrive. If the checker says `PASS` for step 4, your file is right: wait two to five minutes and run the pipeline again.
+
+### Step 5: retry, and one folder per day
+
+Do TODO 2 and TODO 3, build again, and run the same day **twice**:
+
+```bash
+az deployment group create -g kopiku-lab -n kopiku -f labs/mod-2-6/azure/main.bicep --query properties.provisioningState
+python3 labs/mod-2-6/azure/lab.py run 2026-01-31
+python3 labs/mod-2-6/azure/lab.py run 2026-01-31
+python3 labs/mod-2-6/azure/lab.py check
+```
+
+When we tested this, the retry was useful at once: we did steps 4 and 5 together, and the new permission had not arrived everywhere, so the first try was still `Forbidden`. The retry 30 seconds later copied `3634` rows, and the run ended well with nobody awake. Two runs of one day still give one file with `3634` rows, because both write the same path: the pipeline is idempotent (Module 1.2). The Parquet file is 85 KB, the CSV was 195 KB.
+
+:::ask The pipeline says Forbidden on the lake. What do you give the factory?
+@options
+the storage account key, saved in the linked service
+* a role that can write files, on this one lake only
+the Owner role on the subscription, so it never fails
+@why
+A role on one lake is enough to do the job and nothing else. A saved key opens the whole storage account to anybody who reads it, and Owner on the subscription lets one broken pipeline delete everything. "Least privilege" is the interview word for this.
+:::
+
+> 🛠 **Try it (90 min, terminal and browser, needs a free Azure account with a card).** Do steps 1 to 5, then step 6 on the same day.
+>
+> **You should see:** `7 passed, 0 failed`. The checker downloads your Parquet file, cleans it with the rules of Lab 0.2 and gets 3,582 orders and Rp 1,032,455,000. The last line is a **receipt** for your notes or portfolio README. There is no app proof code for it, because not everybody can open an account.
+
+### Step 6: delete it today
+
+```bash
+az group delete -n kopiku-lab --yes
+az group list --query '[].name'
+az logout
+```
+
+Deleting takes some minutes. The list must not show `kopiku-lab` any more: **look, do not assume**. Most surprise cloud bills are things that somebody forgot to delete.
+
+**What you can now say in an interview:** "I deployed a data lake and a Data Factory pipeline with Bicep, gave the factory least-privilege access through its managed identity, and made the daily load idempotent with retries and one folder per day."
 
 ## @lab Lab: how a warehouse saves work
 Model the mechanisms of this module in plain Python: micro-partitions with zone maps, pruning and scanning, a clustering-quality measure, query cost, distribution styles and join data movement, bulk-load planning, a result cache, and a queue of concurrent queries. The tests (42) check each rule, and let you reproduce the key measurement: the same query scanning 100 of 100 partitions on random data and about 3 of 100 on clustered data.
