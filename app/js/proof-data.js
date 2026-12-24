@@ -57,7 +57,7 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-1-1",
   "argExample": null,
-  "tests": "b06fd6e1",
+  "tests": "c8c8b1ce",
   "starter": "4ef29b2a",
   "reference": "ed35d2d9"
  },

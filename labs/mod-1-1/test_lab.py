@@ -5,6 +5,7 @@ Part B checks the Dockerfile against good practices (static checks: Docker itsel
 """
 import json
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -41,6 +42,11 @@ def expected_report(path):
 
 
 class TestReportScript(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not shutil.which("jq"):
+            raise RuntimeError("jq is not installed. Ubuntu, Debian, WSL:  sudo apt install -y jq    macOS:  brew install jq")
+
     def run_report(self, path):
         return subprocess.run(["bash", str(LAB / "report.sh"), str(path)], capture_output=True, text=True)
 
