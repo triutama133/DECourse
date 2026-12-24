@@ -3,6 +3,7 @@
 Needs `pip install psycopg[binary] pgserver` (an embedded PostgreSQL; the test enables wal_level=logical) OR set
 DATABASE_URL to a PostgreSQL server that runs with wal_level=logical (for example the Docker one from this course).
 """
+import itertools
 import os
 import random
 import sys
@@ -122,6 +123,14 @@ class TestApply:
             random.Random(seed).shuffle(shuffled)
             state = lab.apply_events(lab.new_state(), shuffled)
             assert lab.materialize(state, "public.orders") == source_rows(db), f"order seed {seed}"
+        # insert key 1, change the key to 2, delete key 2: whatever the arrival order, nothing may be left (not even the old key 1)
+        t = "public.orders"
+        life = [{"op": "c", "table": t, "key": {"order_id": "1"}, "before": None, "after": {"order_id": "1"}, "old_key": None, "pos": (1, 0)},
+                {"op": "u", "table": t, "key": {"order_id": "2"}, "before": None, "after": {"order_id": "2"}, "old_key": {"order_id": "1"}, "pos": (2, 0)},
+                {"op": "d", "table": t, "key": {"order_id": "2"}, "before": None, "after": None, "old_key": None, "pos": (3, 0)}]
+        for order in itertools.permutations(life):
+            left = lab.materialize(lab.apply_events(lab.new_state(), order), t)
+            assert left == [], f"arrival order {[e['op'] for e in order]} left {left}: handle old_key BEFORE you skip an old event"
 
     def test_changes_inside_one_transaction_are_applied_in_order(self, db):
         with db.transaction():

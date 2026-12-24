@@ -107,6 +107,24 @@ def close(a, b, tol=0.01):
     except (TypeError, ValueError):
         return False
 
+def wrong_windows(conn, raw_lines, size=300, slide=300):
+    """Compare every (window, zone) in the warehouse with an independent count of the raw lines. Returns the differences."""
+    want = {}
+    for e in map(json.loads, raw_lines):
+        start = e["event_time"] // slide * slide
+        while start > e["event_time"] - size:
+            w = want.setdefault((start, e["zone_id"]), [0, 0, 0.0])
+            w[0] += 1
+            w[1] += e["passenger_count"]
+            w[2] += e["fare_amount"]
+            start -= slide
+    got = {(int(s), z): (t, p, f) for s, z, t, p, f in conn.execute(
+        "SELECT epoch(window_start), zone_id, total_trips, total_passengers, total_fare FROM windowed_metrics").fetchall()}
+    return [k for k in want.keys() | got.keys()
+            if k not in want or k not in got or got[k][0] != want[k][0] or got[k][1] != want[k][1] or not close(got[k][2], want[k][2], 0.02)]
+
+TABLE_HINT = "trips, passengers or fare are wrong in {} (window, zone) pairs. The totals can be right while single windows are wrong: add passenger_count, not 1"
+
 # ---------------------------------------------------------------------------------------------------------------- runner
 def run_cmd(cmd, cwd=None, timeout=RUN_TIMEOUT):
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
@@ -184,6 +202,8 @@ def step_2(ws, proc):
                 expected_fare = sum(json.loads(l)["fare_amount"] for l in raw_lines)
                 actual_fare = conn.execute("SELECT sum(total_fare) FROM windowed_metrics").fetchone()[0]
                 check("total fare matches input slice", close(actual_fare, expected_fare, tol=1.0), f"Expected ~{expected_fare}, got {actual_fare}")
+                wrong = wrong_windows(conn, raw_lines)
+                check("every window and zone has the right trips, passengers and fare", not wrong, TABLE_HINT.format(len(wrong)))
                 
                 # Check avg_fare calculation
                 bad_avg = conn.execute("""
@@ -265,6 +285,10 @@ def step_3(ws, proc):
                 check("DLQ record has error_code 'LATE_EVENT'", late_rec.get("error_code") == "LATE_EVENT", "Set error_code to LATE_EVENT")
                 check("DLQ record matches e_late_01 event_id", late_rec.get("event_id") == "e_late_01", f"Expected e_late_01, got {late_rec.get('event_id')}")
         
+        st = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {}
+        check("the state file counts it: total_late_events_dropped is 1", st.get("total_late_events_dropped") == 1,
+              f"Expected 1, got {st.get('total_late_events_dropped')}: a counter you can alert on (checkpoint contract, offsets.json)")
+
         # Check warehouse contains valid accepted events and NOT the late event
         db_path = test_out / "warehouse.duckdb"
         if db_path.is_file():
@@ -301,11 +325,12 @@ def step_3b(ws, proc):
         out = ws / name
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir(parents=True, exist_ok=True)
-        (out / "s.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+        (out / "s.jsonl").write_text("\n".join(e if isinstance(e, str) else json.dumps(e) for e in events) + "\n", encoding="utf-8")
         rc, _, err = run_cmd([sys.executable, str(proc), "--input-stream", str(out / "s.jsonl"), "--output-dir", str(out),
                               "--state-file", str(out / "offsets.json"), "--window-size", "300", "--watermark-delay", "120"])
         dlq = out / "dlq" / "late_events.jsonl"
-        ids = [json.loads(l)["event_id"] for l in dlq.read_text(encoding="utf-8").splitlines() if l.strip()] if dlq.is_file() else []
+        dead = [json.loads(l) for l in dlq.read_text(encoding="utf-8").splitlines() if l.strip()] if dlq.is_file() else []
+        ids = [d.get("event_id") or d.get("error_code") for d in dead]
         trips = None
         if (out / "warehouse.duckdb").is_file():
             conn = duckdb.connect(str(out / "warehouse.duckdb"))
@@ -330,6 +355,17 @@ def step_3b(ws, proc):
     check("boundary: the stream is processed (exit code 0)", rc == 0, err[-200:])
     check("boundary: the watermark (420 - 120 = 300) equals the end of window [0,300), so that window is closed and the straggler is dead-lettered",
           ids == ["m_late"], f"dead-lettered: {ids}. A window is closed when its end is less than OR EQUAL TO the watermark")
+
+    # events with the SAME time leave the watermark where it is: 419 - 120 = 299, one second before window [0,300) ends
+    rc, err, ids, trips = run_stream("test_run_step3b_equal", [ev(1, 50), ev(2, 419), ev(3, 419), ev(4, 419), ev(5, 60)])
+    check("equal times: three events at the same time do not move the watermark, so the event at t=60 is still accepted", rc == 0 and ids == [] and trips == 5,
+          f"exit {rc}, dead-lettered: {ids}, trips: {trips}. The watermark follows event time only, never the number of events")
+
+    # a line cut in half by a crashed producer: the stream goes on, and the line is not lost silently
+    rc, err, ids, trips = run_stream("test_run_step3b_malformed", [ev(1, 50), '{"event_id": "m_cut", "event_ti', ev(2, 60)])
+    check("malformed line: the stream goes on and counts the two good events", rc == 0 and trips == 2, f"exit {rc}, trips {trips}. {err[-200:]}")
+    check("malformed line: it is in the dead-letter queue with error_code 'MALFORMED_EVENT', not dropped silently", ids == ["MALFORMED_EVENT"],
+          f"dead-lettered: {ids}. Write the raw line to dlq/late_events.jsonl with error_code MALFORMED_EVENT and event_id null")
 
 
 def step_4(ws, proc):
@@ -391,6 +427,8 @@ def step_4(ws, proc):
         conn = duckdb.connect(str(db_path))
         trips2 = conn.execute("SELECT sum(total_trips) FROM windowed_metrics").fetchone()[0]
         check("DuckDB total trips after resumption is exactly 300 (0 duplicate rows)", trips2 == 300, f"Expected 300, got {trips2}")
+        wrong = wrong_windows(conn, raw_lines)
+        check("after resumption every window and zone has the right trips, passengers and fare", not wrong, TABLE_HINT.format(len(wrong)))
         conn.close()
     finally:
         shutil.rmtree(test_out, ignore_errors=True)
@@ -451,6 +489,8 @@ def step_5(ws, proc):
             expected_sliding_fare = raw_fare * 5.0
             actual_sliding_fare = conn.execute("SELECT sum(total_fare) FROM windowed_metrics").fetchone()[0]
             check("total fare in sliding windows equals 5x raw fare", close(actual_sliding_fare, expected_sliding_fare, tol=2.0), f"Expected ~{expected_sliding_fare}, got {actual_sliding_fare}")
+            wrong = wrong_windows(conn, raw_lines, slide=60)
+            check("every sliding window and zone has the right trips, passengers and fare", not wrong, TABLE_HINT.format(len(wrong)))
             conn.close()
     finally:
         shutil.rmtree(test_out, ignore_errors=True)

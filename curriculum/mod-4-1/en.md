@@ -217,7 +217,7 @@ This lesson is the specification. Read it fully before step 2; the checker follo
 @teacher "Never guess and never drop silently" from Module 0.2 again: keep the unknown as unknown, and document the decision in the contract.
 :::
 
-**Command line.** `python pipeline.py --trips TRIPS.parquet --zones ZONES.csv --out OUT`. It reads a delivery with the 19 raw columns and writes everything below into the folder `OUT`.
+**Command line.** `python pipeline.py --trips TRIPS.parquet --zones ZONES.csv --out OUT`. It reads a delivery with the 19 raw columns and writes everything below into the folder `OUT`. A delivery may carry extra columns (the TLC adds one now and then): ignore them everywhere.
 
 **Exit codes.** `0`: the delivery was processed. `2`: a **quality gate** refused the delivery; in that case **nothing in OUT may change** (not one byte). Anything else means the pipeline crashed.
 

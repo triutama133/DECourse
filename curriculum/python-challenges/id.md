@@ -6,7 +6,7 @@ Struktur dan id harus sama persis dengan en.md. Kode, ekspresi pemeriksaan, dan 
 :::drill python Jaga angka tetap dalam rentang
 Tulis `clamp(x, lo, hi)`: kembalikan `lo` jika `x` di bawahnya, `hi` jika `x` di atasnya, selain itu `x`.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("clamp") ## Definisikan clamp(x, lo, hi).
@@ -25,7 +25,7 @@ def clamp(x, lo, hi):
 :::drill python Hitung huruf vokal
 Tulis `count_vowels(text)`: berapa banyak huruf a, e, i, o, u dalam teks, tanpa membedakan huruf besar atau kecil.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("count_vowels") ## Definisikan count_vowels(text).
@@ -44,7 +44,7 @@ def count_vowels(text):
 :::drill python Baca dari belakang
 Tulis `is_palindrome(text)`: `True` jika teks terbaca sama dari depan dan dari belakang, **mengabaikan huruf besar-kecil, spasi, dan tanda baca** (hanya huruf dan angka yang dihitung).
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("is_palindrome") ## Definisikan is_palindrome(text).
@@ -64,7 +64,7 @@ def is_palindrome(text):
 :::drill python Uang dengan titik
 Tulis `rupiah(n)`: `n` adalah bilangan bulat rupiah. Kembalikan teks dengan titik pemisah ribuan, seperti `"Rp 1.250.000"`. Bilangan negatif mendapat tanda minus di depan: `"-Rp 5.000"`.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("rupiah") ## Definisikan rupiah(n).
@@ -84,7 +84,7 @@ def rupiah(n):
 :::drill python Fizz dan buzz
 Tulis `fizzbuzz(n)`: sebuah list untuk bilangan 1 sampai `n`. Kelipatan 3 menjadi `"Fizz"`, kelipatan 5 menjadi `"Buzz"`, kelipatan keduanya menjadi `"FizzBuzz"`, bilangan lain tetap berupa bilangan.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("fizzbuzz") ## Definisikan fizzbuzz(n).
@@ -113,7 +113,7 @@ def fizzbuzz(n):
 :::drill python Jumlahkan angkanya
 Tulis `digit_sum(n)`: jumlah semua digit dari bilangan bulat `n` (nol atau lebih). `digit_sum(1203)` adalah 6.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("digit_sum") ## Definisikan digit_sum(n).
@@ -132,7 +132,7 @@ def digit_sum(n):
 :::drill python Rapikan sebuah nama
 Tulis `tidy_name(text)`: hapus spasi berlebih (di ujung dan antar kata) dan beri huruf kapital di awal tiap kata: `"  sari   wulan "` menjadi `"Sari Wulan"`.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("tidy_name") ## Definisikan tidy_name(text).
@@ -151,7 +151,7 @@ def tidy_name(text):
 :::drill python Rata-rata, dengan aman
 Tulis `average(nums)`: rata-rata sebuah list angka, atau `None` bila list kosong (bukan error).
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("average") ## Definisikan average(nums).
@@ -172,7 +172,7 @@ def average(nums):
 :::drill python Hapus duplikat, pertahankan urutan
 Tulis `dedupe(items)`: list baru dengan tiap nilai satu kali, menurut urutan kemunculan **pertamanya**.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("dedupe") ## Definisikan dedupe(items).
@@ -197,7 +197,7 @@ def dedupe(items):
 :::drill python Yang teratas
 Tulis `top_n(counts, n)`: `counts` memetakan nama ke angka. Kembalikan `n` nama dengan angka terbesar, terbesar dulu. Jika dua nama punya angka sama, yang lebih dulu menurut abjad didahulukan.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("top_n") ## Definisikan top_n(counts, n).
@@ -216,7 +216,7 @@ def top_n(counts, n):
 :::drill python Tukar kunci dan nilai
 Tulis `invert(d)`: dictionary baru yang setiap nilai `d`-nya menjadi kunci dan setiap kuncinya menjadi nilai. (Semua nilai `d` berbeda.)
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("invert") ## Definisikan invert(d).
@@ -234,7 +234,7 @@ def invert(d):
 :::drill python Hitung kata-katanya
 Tulis `count_words(text)`: dictionary yang menghitung tiap kata dalam teks, tanpa membedakan huruf besar atau kecil. Kata dipisah spasi.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("count_words") ## Definisikan count_words(text).
@@ -256,7 +256,7 @@ def count_words(text):
 :::drill python Satu list datar
 Tulis `flatten(lists)`: `lists` adalah list berisi list. Kembalikan satu list dengan semua itemnya secara berurutan.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("flatten") ## Definisikan flatten(lists).
@@ -275,7 +275,7 @@ def flatten(lists):
 :::drill python Potong menjadi batch
 Tulis `chunks(items, size)`: list berisi list, masing-masing berisi hingga `size` item, berurutan. Yang terakhir boleh lebih pendek.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("chunks") ## Definisikan chunks(items, size).
@@ -294,7 +294,7 @@ def chunks(items, size):
 :::drill python Dua list menjadi satu dictionary
 Tulis `to_dict(keys, values)`: pasangkan keduanya menjadi dictionary. Jika satu list lebih panjang, abaikan item kelebihannya.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("to_dict") ## Definisikan to_dict(keys, values).
@@ -313,7 +313,7 @@ def to_dict(keys, values):
 :::drill python Gabungkan dua dictionary
 Tulis `merge(a, b)`: dictionary **baru** dengan semua kunci keduanya. Jika sebuah kunci ada di keduanya, nilai dari `b` yang menang. Jangan ubah `a` atau `b`.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("merge") ## Definisikan merge(a, b).
@@ -332,7 +332,7 @@ def merge(a, b):
 :::drill python Urutkan pesanan
 Tulis `sort_orders(orders)`: `orders` adalah list dictionary berisi `id` dan `total`. Kembalikan list **id**, dengan total terbesar lebih dulu. Jika total sama, id yang lebih kecil lebih dulu.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("sort_orders") ## Definisikan sort_orders(orders).
@@ -352,7 +352,7 @@ def sort_orders(orders):
 :::drill python Apa yang sama?
 Tulis `common(a, b)`: nilai yang ada di **kedua** list, masing-masing sekali, sebagai list terurut.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("common") ## Definisikan common(a, b).
@@ -371,14 +371,14 @@ def common(a, b):
 :::drill python Angka atau cadangan
 Tulis `safe_int(text, default=0)`: ubah teks menjadi bilangan bulat; jika tidak bisa, kembalikan `default`. Jangan biarkan error lolos.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("safe_int") ## Definisikan safe_int(text, default=0).
 safe_int("42") == 42 ## Angka yang benar.
 safe_int(" 7 ") == 7 ## Spasi di sekitar angka tidak masalah.
 safe_int("abc") == 0 ## Bukan angka: nilai default.
-safe_int("4.5", -1) == -1 ## Desimal bukan bilangan bulat: default buatanmu sendiri.
+safe_int("4.5", -1) == -1 ## Desimal bukan bilangan bulat: default buatan Anda sendiri.
 safe_int("") == 0 ## Teks kosong.
 @hint
 `try:` `return int(text)` `except ValueError:` `return default`
@@ -394,7 +394,7 @@ def safe_int(text, default=0):
 :::drill python Di mana letaknya?
 Tulis `first_index(items, target)`: posisi `target` pertama dalam list, atau `-1` bila tidak ada. (Jangan pakai `.index`, yang melempar error.)
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("first_index") ## Definisikan first_index(items, target).
@@ -416,7 +416,7 @@ def first_index(items, target):
 :::drill python Argumen sebanyak apa pun
 Tulis `total(*numbers)`: jumlahkan angka sebanyak apa pun yang diberikan: `total(1, 2, 3)` adalah 6. Tanpa angka hasilnya 0.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("total") ## Definisikan total(*numbers).
@@ -435,7 +435,7 @@ def total(*numbers):
 :::drill python Coba lagi
 Tulis `retry(fn, times)`: panggil `fn()` hingga `times` kali. Kembalikan hasilnya pada saat pertama berhasil. Jika setiap percobaan melempar error, lemparkan error **terakhir**.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("retry") ## Definisikan retry(fn, times).
@@ -460,7 +460,7 @@ def retry(fn, times):
 :::drill python Baca baris pengaturan
 Tulis `parse_kv(text)`: teksnya seperti `"a=1;b=2"`. Kembalikan `{"a": "1", "b": "2"}`. Lewati potongan kosong. Hanya tanda `=` **pertama** yang memisah, jadi `"url=x=y"` menghasilkan `{"url": "x=y"}`.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("parse_kv") ## Definisikan parse_kv(text).
@@ -484,14 +484,14 @@ def parse_kv(text):
 :::drill python Jebakan list bersama
 Tulis `add_item(item, bucket=None)`: kembalikan list **baru** berisi `bucket` (list kosong bila tak diberikan) dengan `item` ditambahkan di akhir. Memanggilnya dua kali tanpa bucket harus menghasilkan dua list terpisah. (Jangan pernah memakai `[]` sebagai nilai default.)
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("add_item") ## Definisikan add_item(item, bucket=None).
 add_item(1) == [1] ## Memulai list baru.
 (add_item(1), add_item(2))[1] == [2] ## Panggilan kedua tidak mengingat yang pertama.
-add_item(3, [1, 2]) == [1, 2, 3] ## Menambah ke list yang kamu berikan.
-(lambda b: (add_item(9, b), b)[1])([1]) == [1] ## List yang kamu berikan tidak diubah.
+add_item(3, [1, 2]) == [1, 2, 3] ## Menambah ke list yang Anda berikan.
+(lambda b: (add_item(9, b), b)[1])([1]) == [1] ## List yang Anda berikan tidak diubah.
 @hint
 `if bucket is None: bucket = []`, lalu kembalikan `bucket + [item]`.
 @solution
@@ -505,7 +505,7 @@ def add_item(item, bucket=None):
 :::drill python Rekatkan dua fungsi
 Tulis `compose(f, g)`: kembalikan fungsi baru yang, diberi `x`, mengembalikan `f(g(x))`.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("compose") ## Definisikan compose(f, g).
@@ -526,7 +526,7 @@ def compose(f, g):
 :::drill python Tolak nilai yang buruk
 Tulis `validate_age(age)`: kembalikan `age` jika ia bilangan bulat dari 0 sampai 120. Selain itu **lemparkan** `ValueError`. (Nilai buruk harus menghentikan program, bukan lolos.)
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("validate_age") ## Definisikan validate_age(age).
@@ -548,7 +548,7 @@ def validate_age(age):
 :::drill python Total berjalan
 Tulis `running_total(nums)`: list yang tiap itemnya adalah jumlah semua angka sampai dan termasuk posisi itu: `[1, 2, 3]` menghasilkan `[1, 3, 6]`.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("running_total") ## Definisikan running_total(nums).
@@ -572,7 +572,7 @@ def running_total(nums):
 :::drill python Baris terbaru per kunci
 Tulis `latest_per_key(rows)`: `rows` adalah list `(key, timestamp, value)`. Kembalikan dictionary yang memetakan tiap key ke value dari barisnya dengan **timestamp terbesar**. (Baris bisa berada dalam urutan apa pun.)
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("latest_per_key") ## Definisikan latest_per_key(rows).
@@ -595,7 +595,7 @@ def latest_per_key(rows):
 :::drill python Pecah menjadi sesi
 Tulis `sessionize(times, gap)`: `times` adalah list detik berupa bilangan bulat. Urutkan, lalu mulai **sesi baru** setiap kali jarak dari event sebelumnya **lebih dari** `gap`. Kembalikan sesi sebagai list berisi list.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("sessionize") ## Definisikan sessionize(times, gap).
@@ -621,7 +621,7 @@ def sessionize(times, gap):
 Tulis `to_snake(text)`: ubah teks ke huruf kecil, ubah setiap deretan karakter yang bukan huruf atau angka menjadi satu `_`, dan buang `_` di ujung. `"Total (IDR)"` menjadi `"total_idr"`.
 @starter
 import re
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("to_snake") ## Definisikan to_snake(text).
@@ -641,7 +641,7 @@ def to_snake(text):
 :::drill python Ratakan JSON bersarang
 Tulis `flatten_json(d)`: ubah dictionary bersarang menjadi satu tingkat, dengan kunci digabung titik: `{"a": {"b": 1}}` menjadi `{"a.b": 1}`.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("flatten_json") ## Definisikan flatten_json(d).
@@ -668,7 +668,7 @@ def flatten_json(d):
 Tulis `bucket_of(value, edges)`: `edges` adalah list terurut seperti `[10, 100]`. Kembalikan jumlah tepi yang **lebih kecil atau sama dengan** `value`: itulah nomor keranjang (0 berarti di bawah tepi pertama).
 @starter
 import bisect
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("bucket_of") ## Definisikan bucket_of(value, edges).
@@ -689,7 +689,7 @@ def bucket_of(value, edges):
 :::drill python Sisipkan atau ganti
 Tulis `upsert(table, rows, key)`: `table` dan `rows` adalah list dictionary; `key` menyebut field yang mengenali sebuah baris. Kembalikan list **baru**: baris dengan kunci yang sudah ada di tabel **menggantikan**nya (posisi sama); kunci baru ditambahkan di akhir. Jangan ubah `table`.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("upsert") ## Definisikan upsert(table, rows, key).
@@ -716,7 +716,7 @@ def upsert(table, rows, key):
 :::drill python Rata-rata bergerak
 Tulis `moving_avg(nums, k)`: rata-rata dari setiap jendela **penuh** berisi `k` angka berturutan. Untuk 5 angka dan `k = 3` ada 3 jendela. Jika angkanya kurang dari `k`, kembalikan list kosong.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("moving_avg") ## Definisikan moving_avg(nums, k).
@@ -736,7 +736,7 @@ def moving_avg(nums, k):
 Tulis `split_csv_line(line)`: pecah satu baris CSV menjadi field-fieldnya. Field dalam tanda kutip ganda boleh berisi koma: `'a,"b,c",d'` punya tiga field. Pakai modul `csv` standar, bukan `split(",")`.
 @starter
 import csv
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("split_csv_line") ## Definisikan split_csv_line(line).
@@ -756,7 +756,7 @@ def split_csv_line(line):
 :::drill python Pivot kecil
 Tulis `pivot(rows)`: `rows` adalah list `(city, status, count)`. Kembalikan dictionary berisi dictionary: `{city: {status: total}}`, menjumlahkan count bila kota dan status yang sama muncul lebih dari sekali.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("pivot") ## Definisikan pivot(rows).
@@ -844,7 +844,7 @@ class Tally:
 :::drill python Jumlahkan list bersarang
 Tulis `sum_nested(x)`: `x` adalah sebuah angka, atau list yang boleh berisi angka dan list lain, sedalam apa pun. Kembalikan jumlah semua angkanya. Pakai rekursi.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("sum_nested") ## Definisikan sum_nested(x).
@@ -865,7 +865,7 @@ def sum_nested(x):
 :::drill python Seberapa dalam?
 Tulis `depth(d)`: berapa tingkat dictionary yang ada. `{}` dan `{"a": 1}` berkedalaman 1; `{"a": {"b": 2}}` berkedalaman 2.
 @starter
-# tulis fungsimu di bawah baris ini
+# tulis fungsi Anda di bawah baris ini
 
 @check
 defines("depth") ## Definisikan depth(d).
@@ -983,7 +983,7 @@ def walk(tree):
 :::drill python Proyek: tagihan kedai kopi
 KopiKu butuh kasir. Tulis dua fungsi. `bill(order, menu)`: `order` adalah list nama item, `menu` memetakan nama ke harganya dalam rupiah. Kembalikan `{"subtotal": ..., "discount": ..., "total": ...}`. Bila subtotal **120.000 atau lebih**, diskonnya 10% dari subtotal (bilangan bulat, dibulatkan ke bawah); selain itu 0. Item yang tidak ada di menu melempar `ValueError`. `best_seller(orders)`: `orders` adalah list pesanan (masing-masing list nama); kembalikan nama yang paling sering terjual dari semuanya (seri: nama pertama menurut abjad), atau `None` bila tak ada yang terjual.
 @starter
-# tulis kedua fungsimu di bawah baris ini
+# tulis kedua fungsi Anda di bawah baris ini
 
 @check
 defines("bill") ## Definisikan bill(order, menu).
@@ -1020,7 +1020,7 @@ def best_seller(orders):
 :::drill python Proyek: detektif kata
 Analisis sepotong teks. `clean_words(text)`: kembalikan kata-kata dalam huruf kecil, dengan tanda baca ini dibuang dari ujung tiap kata: `. , ! ? ; : " ' ( )`. Lewati hasil kosong. `top_words(text, n)`: `n` kata bersih yang paling sering, yang terbanyak dulu (seri: yang pertama menurut abjad). `longest_word(text)`: kata bersih terpanjang (yang pertama bila seri), atau `""` bila tak ada kata.
 @starter
-# tulis ketiga fungsimu di bawah baris ini
+# tulis ketiga fungsi Anda di bawah baris ini
 
 @check
 defines("clean_words") ## Definisikan clean_words(text).
@@ -1053,7 +1053,7 @@ def longest_word(text):
 :::drill python Proyek: penganalisis log
 Sebuah server menulis baris seperti `2026-01-05 10:03:12 ERROR payment failed`. Tulis `parse_line(line)`: kembalikan `(date, time, level, message)`, atau `None` bila baris punya kurang dari empat bagian atau level-nya bukan `INFO`, `WARN`, atau `ERROR`. Tulis `summarize(lines)`: dictionary `{"INFO": n, "WARN": n, "ERROR": n, "bad": n}` yang menghitung baris-barisnya. Tulis `error_rate(lines)`: jumlah error dibagi jumlah baris yang **baik** (0 bila tak ada).
 @starter
-# tulis ketiga fungsimu di bawah baris ini
+# tulis ketiga fungsi Anda di bawah baris ini
 
 @check
 defines("parse_line") ## Definisikan parse_line(line).
@@ -1092,7 +1092,7 @@ def error_rate(lines):
 :::drill python Proyek: pemeriksa kata sandi
 Tulis `strength(pw)`: satu poin untuk masing-masing: minimal 8 karakter; huruf kecil; huruf besar; angka; simbol (karakter yang bukan huruf atau angka). Kata sandi `password`, `123456`, atau `qwerty` dalam huruf apa pun bernilai 0. Tulis `verdict(pw)`: `"weak"` untuk 0 sampai 2 poin, `"ok"` untuk 3 atau 4, `"strong"` untuk 5.
 @starter
-# tulis kedua fungsimu di bawah baris ini
+# tulis kedua fungsi Anda di bawah baris ini
 
 @check
 defines("strength") ## Definisikan strength(pw).
@@ -1161,7 +1161,7 @@ class Inventory:
 :::drill python Proyek: pipeline versi mini
 Bangun job pembersih kecil untuk baris pesanan (semua nilai berupa teks). `clean_row(row)`: kembalikan `(clean, reason)`. Sebuah baris `bad_id` bila `order_id` bukan semuanya angka, lalu `bad_status` bila `status` (setelah di-trim dan dijadikan huruf kecil) bukan `paid`, `shipped`, atau `cancelled`, lalu `bad_total` bila `total_idr` (titik dan awalan `Rp` diperbolehkan) bukan bilangan bulat. Baris baik menghasilkan `({"order_id": int, "status": teks, "total_idr": int}, None)`; baris buruk menghasilkan `(None, reason)`. `run(rows)`: kembalikan `{"valid": [...], "rejected": [alasan], "duplicates": n}`; baris baik yang `order_id`-nya sudah pernah terlihat dihitung sebagai duplikat (tidak masuk `valid`, bukan penolakan).
 @starter
-# tulis kedua fungsimu di bawah baris ini
+# tulis kedua fungsi Anda di bawah baris ini
 
 @check
 defines("clean_row") ## Definisikan clean_row(row).
@@ -1203,7 +1203,7 @@ def run(rows):
 :::drill python Proyek: tebak angka
 Aturan permainan tebak angka, tanpa mengetik. `judge(secret, guess)`: kembalikan `"higher"` bila tebakan terlalu kecil, `"lower"` bila terlalu besar, `"correct"` bila benar. `play(secret, guesses)`: telusuri tebakan berurutan dan berhenti pada tebakan benar pertama; kembalikan `(won, tries)`. Bila tak ada yang benar, kembalikan `(False, len(guesses))`. `max_tries(low, high)`: jumlah tebakan terbanyak yang dibutuhkan pemain sempurna untuk rahasia antara `low` dan `high` (keduanya termasuk), dengan selalu menebak tengah: `k` terkecil dengan `2 ** k >= high - low + 1`.
 @starter
-# tulis ketiga fungsimu di bawah baris ini
+# tulis ketiga fungsi Anda di bawah baris ini
 
 @check
 defines("judge") ## Definisikan judge(secret, guess).

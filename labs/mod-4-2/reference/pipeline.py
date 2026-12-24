@@ -6,8 +6,10 @@ to a Dead-Letter Queue (DLQ), upserts into a DuckDB lakehouse table, and commits
 """
 import argparse
 import datetime
+import http.client
 import json
 import os
+import random
 import sys
 import time
 import urllib.error
@@ -20,6 +22,11 @@ try:
 except ImportError:
     print("duckdb is required. Run: pip install duckdb pyarrow", file=sys.stderr)
     sys.exit(1)
+
+
+def backoff(base, attempt):
+    """Exponential backoff with about 10% jitter, so that many workers do not come back at the same instant."""
+    return base * (2 ** attempt) * random.uniform(0.9, 1.1)
 
 
 def fetch_with_retry(url, max_retries=3, base_backoff=1.0):
@@ -36,20 +43,20 @@ def fetch_with_retry(url, max_retries=3, base_backoff=1.0):
         except urllib.error.HTTPError as e:
             if e.code == 429:
                 retry_after = e.headers.get("Retry-After")
-                sleep_secs = float(retry_after) if retry_after else (base_backoff * (2 ** attempt))
+                sleep_secs = float(retry_after) if retry_after else backoff(base_backoff, attempt)
                 time.sleep(sleep_secs)
                 continue
             elif 500 <= e.code <= 599:
                 if attempt < max_retries:
-                    time.sleep(base_backoff * (2 ** attempt))
+                    time.sleep(backoff(base_backoff, attempt))
                     continue
                 raise
             else:
                 # Fatal 4xx error (e.g. 400 Bad Request)
                 raise
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException):   # also a body cut off half way
             if attempt < max_retries:
-                time.sleep(base_backoff * (2 ** attempt))
+                time.sleep(backoff(base_backoff, attempt))
                 continue
             raise
     raise RuntimeError(f"Failed to fetch {url} after {max_retries} retries")
@@ -133,7 +140,7 @@ def upsert_events(db_path, records):
         coords = r["geometry"]["coordinates"]
         lon = float(coords[0])
         lat = float(coords[1])
-        depth = float(coords[2]) if len(coords) > 2 and coords[2] is not None else 0.0
+        depth = float(coords[2]) if len(coords) > 2 and coords[2] is not None else None   # unknown stays unknown: 0 km would be an invented measurement
         props = r["properties"]
         mag = float(props["mag"]) if props.get("mag") is not None else None
 
@@ -170,6 +177,8 @@ def upsert_events(db_path, records):
         ) WHERE rn = 1
     """)
 
+    # Delete and insert are ONE transaction: a crash between them must not leave the warehouse without the old rows.
+    conn.execute("BEGIN")
     # Delete existing rows where incoming has >= updated_epoch_ms
     conn.execute("""
         DELETE FROM events
@@ -186,6 +195,7 @@ def upsert_events(db_path, records):
         SELECT * FROM dedup_batch
         WHERE event_id NOT IN (SELECT event_id FROM events)
     """)
+    conn.execute("COMMIT")
 
     conn.close()
     return len(rows)

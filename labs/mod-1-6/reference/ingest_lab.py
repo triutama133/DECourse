@@ -129,14 +129,20 @@ def incremental_load(url, token, checkpoint_path, landing_dir, run_id, today, **
     records = fetch_all_cursor(url, token, since=since, **kw)
     if not records:
         return {"fetched": 0, "written": None, "checkpoint": since}
+    folder = os.path.join(landing_dir, f"dt={today}")
+    path = os.path.join(folder, f"orders_{run_id}.jsonl")
+    # A FINISHED run that is started again only receives what is new since its own checkpoint. Start from the file it already
+    # landed, otherwise overwriting that file would throw away the records of the first attempt.
+    landed = []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            landed = [json.loads(line) for line in f]
     latest = {}
-    for r in records:
+    for r in landed + records:
         if r["id"] not in latest or r["updated_at"] >= latest[r["id"]]["updated_at"]:
             latest[r["id"]] = r
     rows = sorted(latest.values(), key=lambda r: (r["updated_at"], r["id"]))
-    folder = os.path.join(landing_dir, f"dt={today}")
     os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, f"orders_{run_id}.jsonl")
     fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
     stamp = datetime.now(timezone.utc).isoformat()
     with os.fdopen(fd, "w", encoding="utf-8") as f:

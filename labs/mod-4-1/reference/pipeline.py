@@ -53,11 +53,12 @@ def main():
     out = Path(a.out)
 
     con = duckdb.connect()
-    con.execute(f"CREATE VIEW raw AS SELECT * FROM read_parquet({lit(a.trips)})")
-    have = [r[0] for r in con.execute("DESCRIBE raw").fetchall()]
+    have = [r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet({lit(a.trips)})").fetchall()]
     missing = [c for c in RAW_COLUMNS if c not in have]
     if missing:
         fail("missing_columns", missing=missing)
+    # only the 19 columns of the contract: a new extra column must not change what "identical" means
+    con.execute(f"CREATE VIEW raw AS SELECT {', '.join(RAW_COLUMNS)} FROM read_parquet({lit(a.trips)})")
     rows_in = con.execute("SELECT count(*) FROM raw").fetchone()[0]
     if rows_in == 0:
         fail("empty_delivery")

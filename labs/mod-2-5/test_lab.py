@@ -76,6 +76,8 @@ class TestValidateRows:
     def test_all_problems_of_a_row_are_reported(self, contract):
         _, bad = lab.validate_rows([row(status="X", total_idr="-1")], contract)
         assert len(bad[0]["errors"]) == 2
+        _, bad = lab.validate_rows([row(total_idr="")], contract)
+        assert bad[0]["errors"] == ["total_idr: missing"], "an empty field has one problem: it is missing"
 
     def test_duplicates_are_rejected_but_only_after_a_valid_first_row(self, contract):
         rows = [row(order_id="5", status="WRONG"), row(order_id="5"), row(order_id="5"), row(order_id="6")]
@@ -111,6 +113,7 @@ class TestSmallChecks:
     def test_freshness(self):
         now = dt.datetime(2026, 1, 31, 12, 0)
         assert lab.check_freshness(dt.datetime(2026, 1, 31, 6, 0), now, 24) == {"ok": True, "age_hours": 6.0}
+        assert lab.check_freshness(dt.datetime(2026, 1, 30, 12, 0), now, 24) == {"ok": True, "age_hours": 24.0}
         assert lab.check_freshness(dt.datetime(2026, 1, 30, 11, 0), now, 24) == {"ok": False, "age_hours": 25.0}
 
     def test_volume_anomaly_flags_a_drop_and_a_spike_but_not_normal_noise(self):
@@ -178,6 +181,13 @@ class TestRunGate:
         assert report["checks"]["schema"]["missing"] == ["total_idr"]
         assert "contract" not in report["checks"], "stop at the first failure"
 
+        shutil.copy(DATA / "orders.csv", feed / "orders.csv")
+        rewrite(feed, lambda h, r: (h + ["coupon"], [{**x, "coupon": ""} for x in r]))
+        assert self.gate(feed, tmp_path).get("reason") == "schema drift", "one extra column alone is drift too"
+        shutil.copy(DATA / "orders.csv", feed / "orders.csv")
+        rewrite(feed, lambda h, r: ([c for c in h if c != "status"], [{k: v for k, v in x.items() if k != "status"} for x in r]))
+        assert self.gate(feed, tmp_path).get("reason") == "schema drift", "one missing column alone is drift too"
+
     def test_a_feed_that_is_mostly_broken_fails_on_reject_rate(self, feed, tmp_path):
         def corrupt(h, rows):
             for i, r in enumerate(rows):
@@ -191,6 +201,13 @@ class TestRunGate:
     def test_stale_data_fails(self, feed, tmp_path):
         report = self.gate(feed, tmp_path, now=NOW + dt.timedelta(days=3))
         assert report["status"] == "fail" and report["reason"] == "data is stale"
+
+        def typo(h, rows):   # one order dated 2099 must not make the same stale feed look fresh
+            next(r for r in rows if r["order_ts"].startswith("2026-01-30T"))["order_ts"] = "2099-01-30T10:00:00"
+            return h, rows
+        rewrite(feed, typo)
+        report = self.gate(feed, tmp_path, now=NOW + dt.timedelta(days=3))
+        assert report["status"] == "fail" and report["reason"] == "data is stale", "ignore rows dated after `now` when you look for the newest order"
 
     def test_a_volume_drop_on_the_last_day_warns(self, feed, tmp_path):
         def drop(h, rows):

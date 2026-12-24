@@ -251,6 +251,8 @@ It is crucial to distinguish **out-of-order events** from **late events**:
   "raw_payload": { ... }
 }
 ```
+A line that is **not a valid event** (cut in half, or a field is missing) goes to the same file with `error_code: "MALFORMED_EVENT"`, `event_id: null` and the raw line as `raw_payload`. The stream goes on, and nothing disappears silently.
+
 Site reliability engineers can monitor DLQ arrival rates, alert when cellular towers cause excessive packet lag, and replay quarantined records into batch reconciliation pipelines.
 
 > 💡 **Practice Pause 3 (Step 3: Monotonic Watermark & Late Data DLQ Quarantine):**

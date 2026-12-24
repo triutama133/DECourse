@@ -217,7 +217,7 @@ Bagian ini adalah spesifikasi teknis formal. Baca secara menyeluruh sebelum memu
 @teacher "Jangan menebak dan jangan membuang diam-diam" dari Modul 0.2 lagi: biarkan yang tidak diketahui tetap tidak diketahui, dan dokumentasikan keputusannya di kontrak.
 :::
 
-**Antarmuka Baris Perintah (CLI).** `python pipeline.py --trips TRIPS.parquet --zones ZONES.csv --out OUT`. Skrip membaca file pengiriman dengan 19 kolom mentah dan menulis seluruh berkas luaran ke dalam folder `OUT`.
+**Antarmuka Baris Perintah (CLI).** `python pipeline.py --trips TRIPS.parquet --zones ZONES.csv --out OUT`. Skrip membaca file pengiriman dengan 19 kolom mentah dan menulis seluruh berkas luaran ke dalam folder `OUT`. Kiriman bisa membawa kolom tambahan (TLC sesekali menambahkannya): abaikan di semua langkah.
 
 **Kode Keluar (Exit Codes).** `0`: pengiriman data berhasil diproses. `2`: **gerbang kualitas (quality gate)** menolak pengiriman data; dalam kondisi ini, **tidak boleh ada perubahan satu byte pun di dalam folder OUT**. Kode keluar lainnya menandakan pipeline mengalami crash/error tak terduga.
 

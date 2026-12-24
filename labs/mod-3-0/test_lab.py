@@ -54,6 +54,8 @@ class TestReplicaPlacement:
     def test_a_single_rack_cluster_still_gives_distinct_nodes(self):
         one = {"n1": "r", "n2": "r", "n3": "r", "n4": "r"}
         assert lab.place_replicas(one, "n3") == ["n3", "n1", "n2"]
+        small = {"a1": "r1", "a2": "r1", "b1": "r2"}   # no second node on b1's rack: use the first unused node
+        assert lab.place_replicas(small, "a1") == ["a1", "b1", "a2"]
 
 
 class TestBlockLoss:

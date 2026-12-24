@@ -75,7 +75,8 @@ def run_gate(data_dir, contract_path, now, out_dir):
                     line, keys sorted); put {"rows","valid","quarantined","reject_rate"} in checks["contract"];
                     reject_rate above the contract's sla.max_reject_rate -> "fail", reason "reject rate above the contract limit"
       3. freshness  newest valid order_ts vs `now` and sla.freshness_hours -> "fail", reason "data is stale"
-      4. volume     daily_counts of valid rows; volume_anomaly(last 14 days before the final day, final day's count);
+                    (ignore rows dated AFTER `now` here and in step 4: one typo such as 2099 would make stale data look fresh)
+      4. volume     daily_counts of those rows; volume_anomaly(last 14 days before the final day, final day's count);
                     include "day": days[-1] (the final day string) and "count": counts[days[-1]] alongside the keys returned
                     by volume_anomaly(...); an anomaly -> "warn", reason "volume anomaly on the latest day"
     Put each check's result in report["checks"] under the keys 'schema', 'contract', 'freshness', 'volume'."""

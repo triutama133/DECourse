@@ -211,7 +211,7 @@ Strict at the door does not mean throwing the batch away or hiding the problem. 
 ## @lesson Monitoring: freshness, volume, schema, distribution
 Row-level checks see one row at a time. **Dataset-level monitoring** looks at the *shape of the whole delivery* and catches problems that make every row individually valid. The common pillars of **data observability**:
 
-1. **Freshness**: how old is the newest data? `check_freshness(latest, now, 24h)`. Catches a stalled upstream or a job that quietly did not run.
+1. **Freshness**: how old is the newest data? `check_freshness(latest, now, 24h)`. Catches a stalled upstream or a job that quietly did not run. Ignore rows dated in the future: one typo (the year 2099) would make a dead feed look fresh for years.
 2. **Volume**: how many rows arrived compared with normal? Catches a producer bug that drops a segment of data, a partial file, or a runaway duplicator.
 3. **Schema**: did the columns or types change? Catches drift before it breaks queries.
 4. **Distribution**: did the *content* shift? The share of each status, the null rate of a column, the range of a number. Catches subtle breakage such as a fallback value flooding a column.

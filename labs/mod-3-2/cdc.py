@@ -29,9 +29,10 @@ def new_state():
 def apply_events(state, events):
     """Apply events to the state IDEMPOTENTLY and ORDER-INDEPENDENTLY per key:
       - use k = (event["table"], tuple(event["key"].values()))
-      - skip an event whose pos is <= the pos already applied for k  (a duplicate, or an older event arriving late)
-      - an update with old_key means the primary key changed: remove the row stored under the OLD key (and remember the
-        event's pos for that old key so a replayed old event cannot bring it back), then store the new row
+      - FIRST, an update with old_key means the primary key changed: remove the row stored under the OLD key (and remember the
+        event's pos for that old key so a replayed old event cannot bring it back), unless that old key has already seen a later pos
+      - THEN skip an event whose pos is <= the pos already applied for k  (a duplicate, or an older event arriving late).
+        The order matters: if the delete of the new key arrived first, the old key must still be removed
       - 'c' and 'u' store a copy of event["after"] under k; 'd' removes the row but KEEPS state["pos"][k]
         (otherwise replaying an old insert would resurrect a deleted row)
     Return the state."""

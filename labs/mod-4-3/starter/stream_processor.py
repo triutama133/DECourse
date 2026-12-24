@@ -67,6 +67,7 @@ def run_stream(args):
     #              to <args.output_dir>/dlq/late_events.jsonl.
     #              At EOF, upsert remaining still-open windows from window_state into DuckDB so partial
     #              totals are queryable, while keeping them in open_windows in offsets.json.
+    #              A line that is not a valid event goes there too: error_code MALFORMED_EVENT, event_id null, raw_payload = the line.
     # TODO Step 4: Implement consumer offset checkpointing in args.state_file.
     #              Use 1-based line counting (enumerate(lines, start=1) -> last_offset=150 after 150 lines),
     #              preserve last_offset on zero-new-line reruns, persist open_windows alongside last_offset,

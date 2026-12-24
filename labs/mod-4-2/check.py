@@ -336,6 +336,16 @@ def step_2(ws, pipe):
             cols = [r[0] for r in conn.execute("DESCRIBE events").fetchall()]
             for req in ["event_id", "time_utc", "latitude", "longitude", "depth_km", "magnitude", "status", "updated_epoch_ms"]:
                 check(f"column '{req}' present in events table", req in cols, f"Add {req} column")
+            if {"event_id", "latitude", "longitude", "depth_km", "magnitude", "status", "updated_epoch_ms"} <= set(cols):
+                got = {r[0]: r[1:] for r in conn.execute("SELECT event_id, longitude, latitude, depth_km, magnitude, updated_epoch_ms, status FROM events").fetchall()}
+                wrong = set()
+                for f in features:
+                    g, pr = f["geometry"]["coordinates"], f["properties"]
+                    row = got.get(str(f["id"]), (None,) * 6)
+                    want = (g[0], g[1], g[2], pr["mag"], pr["updated"])
+                    wrong |= {name for name, a, b in zip(("longitude", "latitude", "depth_km", "magnitude", "updated_epoch_ms"), row, want) if not close(a, b, 0.001)}
+                    wrong |= {"status"} if row[5] != pr.get("status") else set()
+                check("every event is stored with the values the API sent", not wrong, f"these columns differ from the source: {', '.join(sorted(wrong))}")
             conn.close()
 
         rc2, out2, err2 = run_cmd([
@@ -472,6 +482,9 @@ def step_3(ws, pipe):
         check("a recently revised event on page 1 does not make the next run skip the unread pages", rc == 0 and n == 200,
               f"exit {rc}, {n} of 200 events after crash and resume. Pages come in order of event time, not of 'updated': "
               f"save the watermark only after the LAST page of a sync. {err[-200:]}")
+        wm = json.loads(state_file.read_text(encoding="utf-8")).get("high_watermark_epoch_ms") if state_file.is_file() else None
+        check("the watermark is the largest 'updated' of all pages, not the last one read", wm == max(f["properties"]["updated"] for f in revised),
+              f"state.json has {wm}. Keep max(watermark, updated) while you read")
     finally:
         server.stop()
         shutil.rmtree(test_out, ignore_errors=True)
@@ -577,6 +590,8 @@ def step_5(ws, pipe):
     toxic_feats = [
         {"type": "Feature", "id": "bad_lat_1", "properties": {"mag": 3.0, "time": 1704100000000}, "geometry": {"type": "Point", "coordinates": [-120.0, 125.0, 10.0]}},
         {"type": "Feature", "id": "bad_lon_1", "properties": {"mag": 3.0, "time": 1704101000000}, "geometry": {"type": "Point", "coordinates": [-220.0, 35.0, 10.0]}},
+        {"type": "Feature", "id": "bad_lat_2", "properties": {"mag": 3.0, "time": 1704101500000}, "geometry": {"type": "Point", "coordinates": [-120.0, -95.0, 10.0]}},
+        {"type": "Feature", "id": "bad_lon_2", "properties": {"mag": 3.0, "time": 1704101600000}, "geometry": {"type": "Point", "coordinates": [200.0, 35.0, 10.0]}},
         {"type": "Feature", "id": "", "properties": {"mag": 3.0, "time": 1704102000000}, "geometry": {"type": "Point", "coordinates": [-120.0, 35.0, 10.0]}},
         {"type": "Feature", "id": "bad_geom_1", "properties": {"mag": 3.0, "time": 1704103000000}, "geometry": None},
         {"type": "Feature", "id": "bad_time_1", "properties": {"mag": 3.0, "time": -1000}, "geometry": {"type": "Point", "coordinates": [-120.0, 35.0, 10.0]}}
@@ -605,17 +620,17 @@ def step_5(ws, pipe):
             return
         conn = duckdb.connect(str(db_path))
         clean_count = conn.execute("SELECT count(*) FROM events").fetchone()[0]
-        check("warehouse received exactly the 50 valid events", clean_count == 50, f"The server sent 55 events, 5 of them toxic; the warehouse has {clean_count}")
+        check("warehouse received exactly the 50 valid events", clean_count == 50, f"The server sent 57 events, 7 of them toxic; the warehouse has {clean_count}. Latitude and longitude both have a lower AND an upper limit")
         conn.close()
 
         dlq_file = test_out / "dlq" / "rejected.jsonl"
         check("dlq/rejected.jsonl exists", dlq_file.is_file(), "Route rejected records to dlq/rejected.jsonl")
         if dlq_file.is_file():
             dlq_lines = [json.loads(l) for l in dlq_file.read_text(encoding="utf-8").strip().splitlines() if l.strip()]
-            check("the DLQ contains exactly the 5 toxic records", len(dlq_lines) == 5, f"The DLQ has {len(dlq_lines)} records")
+            check("the DLQ contains exactly the 7 toxic records", len(dlq_lines) == 7, f"The DLQ has {len(dlq_lines)} records")
             check("every DLQ item has error_code, failed_at and the raw_payload", all("error_code" in i and "failed_at" in i and "raw_payload" in i for i in dlq_lines),
                   "Add error_code, failed_at and raw_payload to each DLQ item")
-            check("reconciliation: valid + rejected = 55 records received", clean_count + len(dlq_lines) == 55, "A record was lost silently")
+            check("reconciliation: valid + rejected = 57 records received", clean_count + len(dlq_lines) == 57, "A record was lost silently")
 
         # CDC: 10 existing events were revised upstream after everything else (their 'updated' is now the newest)
         newest = max(f["properties"]["updated"] for f in base_feats)
@@ -657,6 +672,12 @@ def step_5(ws, pipe):
             hf["properties"]["time"] = 1702641600000 + i * 1000  # 2023-12-15
             hf["properties"]["updated"] = hf["properties"]["time"]
             hist_feats.append(hf)
+        hist_feats[0]["properties"]["mag"] = None                        # a small quake without a measured magnitude
+        hist_feats[1]["geometry"]["coordinates"][2] = None               # and one without a measured depth
+        older = copy.deepcopy(hist_feats[2])                             # the API sends two versions of one event in the same page
+        hist_feats[2]["properties"].update(mag=6.6, updated=hist_feats[2]["properties"]["time"] + 60_000)
+        older["properties"]["mag"] = 5.5
+        hist_feats.append(older)
         server.active_features = hist_feats
         rc_bf, _, err_bf = run_cmd([
             sys.executable, str(pipe), "backfill",
@@ -670,8 +691,15 @@ def step_5(ws, pipe):
         check("pipeline backfill exits with code 0", rc_bf == 0, f"Error: {err_bf}")
         conn = duckdb.connect(str(db_path))
         cnt_bf = conn.execute("SELECT count(*) FROM events").fetchone()[0]
+        special = dict(conn.execute("SELECT event_id, magnitude FROM events WHERE event_id IN (?, ?)", [hist_feats[0]["id"], hist_feats[2]["id"]]).fetchall())
+        no_depth = conn.execute("SELECT depth_km FROM events WHERE event_id = ?", [hist_feats[1]["id"]]).fetchone()
         conn.close()
         check("warehouse has 100 total events after backfill", cnt_bf == 100, f"Expected 100, got {cnt_bf}")
+        check("an unknown magnitude and an unknown depth are stored as NULL, not as 0",
+              hist_feats[0]["id"] in special and special[hist_feats[0]["id"]] is None and no_depth is not None and no_depth[0] is None,
+              "0 is a real measurement. Unknown must stay unknown, or every average is wrong")
+        check("two versions of one event in the same page: the one with the greatest 'updated' is kept", special.get(hist_feats[2]["id"]) == 6.6,
+              f"magnitude is {special.get(hist_feats[2]['id'])}, expected 6.6: deduplicate the batch by event_id, newest 'updated' first")
         check("CRITICAL: backfill left state.json byte-for-byte unchanged", state_file.read_bytes() == state_pre,
               "Backfill must NOT alter the production checkpoint: it receives --state-file but must only leave it alone")
 

@@ -115,6 +115,8 @@ def incremental_load(url, token, checkpoint_path, landing_dir, run_id, today, **
     2. records = fetch_all_cursor(url, token, since=since, **kw)
     3. No records: return {"fetched": 0, "written": None, "checkpoint": since} and change nothing.
     4. Otherwise keep ONE record per id (the one with the greatest updated_at), sorted by (updated_at, id).
+       If this run_id already landed a file (step 5's path exists), its records count too: a finished run that is started again only receives
+       what is new since its checkpoint, and overwriting the file with only that would lose the records it landed before.
     5. Write them to landing_dir/dt=<today>/orders_<run_id>.jsonl, one JSON object per line (json.dumps(..., sort_keys=True)), each record with three extra
        keys: "_run_id" (run_id), "_source" (url) and "_ingested_at" (the current UTC time as an ISO string). Write to a temporary file in that folder first
        and os.replace() it, so the file is complete or absent, and running again with the same run_id overwrites the same file (idempotent).

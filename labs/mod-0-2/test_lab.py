@@ -46,6 +46,10 @@ class TestCleaning:
     def test_no_row_is_lost_or_invented(self):
         rows, clean, rejected = cleaning_result()
         assert len(clean) + len(rejected) == len(rows)
+        good = {"order_id": "1", "customer_id": "7", "order_ts": "2026-01-05T10:00:00", "status": "paid", "payment_method": "card", "total_idr": "5000"}
+        for change in ({"total_idr": "abc"}, {"total_idr": "0"}, {"total_idr": "-5"}, {"order_ts": "yesterday"}):
+            clean, rejected = lab.clean_orders([{**good, **change}])
+            assert clean == [] and len(rejected) == 1, f"a row with {change} must be rejected, exactly once"
 
     def test_each_order_appears_once(self):
         _, clean, _ = cleaning_result()

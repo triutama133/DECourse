@@ -407,6 +407,7 @@ Sebuah CDC consumer umumnya bertugas menyinkronkan data ke tabel replika target,
 - Gunakan **Primary Key** baris data sebagai kunci identitas replika, jangan pernah menggunakan urutan waktu kedatangan event.
 - Catat untuk setiap key koordinat posisi **`(lsn, seq)` dari event terakhir yang berhasil diaplikasikan**, dan **abaikan (skip) setiap event baru yang posisinya tidak lebih baru**. Dengan aturan ini, memutar ulang log event yang sama berkali-kali atau menerima event yang datang tidak berurutan akan selalu menghasilkan kondisi akhir data yang konsisten sempurna.
 - Operasi **DELETE menghapus baris data dari replika namun tetap mempertahankan rekaman koordinat posisinya**, sehingga jika ada event INSERT lama yang tiba terlambat karena replay, data yang sudah dihapus tidak akan bangkit kembali (resurrection bug).
+- Update yang **mengubah primary key** menyentuh dua key, jadi putuskan masing-masing secara terpisah: hapus dulu key lama, baru bandingkan posisi untuk key baru. Jika delete untuk key baru tiba lebih dulu dan Anda melewati seluruh update itu, baris lama akan tertinggal selamanya.
 - Perubahan primary key ditangani dengan menghapus baris dengan key lama dan membuat baris baru dengan key baru.
 - Perubahan data di dalam transaksi yang sama diaplikasikan secara ketat mengikuti nomor urut mutasinya.
 

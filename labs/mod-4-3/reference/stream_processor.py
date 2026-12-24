@@ -73,6 +73,11 @@ def save_state_atomic(state_file, state_data):
     tmp.replace(p)
 
 
+def dlq_key(record):
+    """Identity of a dead letter: the event id, or the raw text of a line that has none."""
+    return record["event_id"] or record["raw_payload"]
+
+
 def write_late_events(output_dir, late_records):
     if not late_records:
         return
@@ -82,10 +87,10 @@ def write_late_events(output_dir, late_records):
     # Replaying events after a crash must not write the same dead letter twice: skip event_ids that are already in the file.
     known = set()
     if dlq_file.is_file():
-        known = {json.loads(l)["event_id"] for l in dlq_file.read_text(encoding="utf-8").splitlines() if l.strip()}
+        known = {dlq_key(json.loads(l)) for l in dlq_file.read_text(encoding="utf-8").splitlines() if l.strip()}
     with open(dlq_file, "a", encoding="utf-8") as f:
         for r in late_records:
-            if r["event_id"] not in known:
+            if dlq_key(r) not in known:
                 f.write(json.dumps(r) + "\n")
 
 
@@ -109,6 +114,8 @@ def emit_windows_to_duckdb(conn, windows_to_emit):
     conn.execute("DELETE FROM batch_windows")
     conn.executemany("INSERT INTO batch_windows VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
     
+    # Delete and insert are ONE transaction: a reader or a crash never sees the window missing
+    conn.execute("BEGIN")
     # Delete existing rows with same (window_start, window_end, zone_id)
     conn.execute("""
         DELETE FROM windowed_metrics
@@ -117,6 +124,7 @@ def emit_windows_to_duckdb(conn, windows_to_emit):
         )
     """)
     conn.execute("INSERT INTO windowed_metrics SELECT * FROM batch_windows")
+    conn.execute("COMMIT")
     return len(rows)
 
 
@@ -169,13 +177,20 @@ def run_stream(args):
         
         try:
             event = json.loads(line)
-        except json.JSONDecodeError:
+            ts = int(event["event_time"])
+            zone_id = int(event["zone_id"])
+            fare = float(event["fare_amount"])
+            passengers = int(event["passenger_count"])
+            event["event_id"]
+        except (ValueError, KeyError, TypeError) as e:   # not JSON, or a field is missing: never drop it silently
+            write_late_events(out_dir, [{
+                "error_code": "MALFORMED_EVENT",
+                "event_id": None,
+                "reason": f"{type(e).__name__}: {e}",
+                "dropped_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "raw_payload": line
+            }])
             continue
-        
-        ts = event["event_time"]
-        zone_id = event["zone_id"]
-        fare = float(event["fare_amount"])
-        passengers = int(event["passenger_count"])
         
         # Advance watermark candidate: max(watermark, newest_event_time - delay)
         # Note: In streaming systems, watermark updates monotonically
@@ -246,7 +261,7 @@ def run_stream(args):
     
     # End-of-stream flush: flush remaining open windows to DuckDB so they are visible,
     # and persist checkpoint with true watermark and open_windows
-    if window_state:
+    if window_state or current_offset > last_offset:
         emitted_cnt = emit_windows_to_duckdb(conn, window_state)
         total_emitted += emitted_cnt
         save_state_atomic(args.state_file, {

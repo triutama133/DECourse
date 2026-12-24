@@ -7,7 +7,7 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-3-0",
   "argExample": null,
-  "tests": "584b207d",
+  "tests": "987c2612",
   "starter": "a10ad64a",
   "reference": "405fabc1"
  },
@@ -27,7 +27,7 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-0-2",
   "argExample": null,
-  "tests": "8a575c32",
+  "tests": "e124eb92",
   "starter": "e486cc8e",
   "reference": "93679968"
  },
@@ -137,9 +137,9 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-2-5",
   "argExample": null,
-  "tests": "bce94f80",
-  "starter": "b5d2db69",
-  "reference": "b5fdf05a"
+  "tests": "8b3afed1",
+  "starter": "4f6fc027",
+  "reference": "37619200"
  },
  "mod-3-1": {
   "arg": null,
@@ -159,9 +159,9 @@ window.PROOF = {
   ],
   "command": "python3 scripts/prove.py mod-3-2",
   "argExample": null,
-  "tests": "1b18d176",
-  "starter": "c1b688f3",
-  "reference": "f158f7e4"
+  "tests": "4edb9cec",
+  "starter": "b9809450",
+  "reference": "0ee67d27"
  },
  "mod-3-3": {
   "arg": null,
@@ -179,7 +179,7 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-3-4",
   "argExample": null,
-  "tests": "af5f49bb",
+  "tests": "9c64956e",
   "starter": "d5b5fb97",
   "reference": "0e564158"
  },
@@ -199,7 +199,7 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-1-7",
   "argExample": null,
-  "tests": "bd0049e7",
+  "tests": "a2ef654a",
   "starter": "3d36e209",
   "reference": "1a96bf18"
  },
@@ -209,7 +209,7 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-2-6",
   "argExample": null,
-  "tests": "1ac1ee5c",
+  "tests": "e2ff14b1",
   "starter": "9e425139",
   "reference": "ab0717ef"
  },
@@ -229,9 +229,9 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-1-6",
   "argExample": null,
-  "tests": "3c903db6",
-  "starter": "a7cb6405",
-  "reference": "ac597a02"
+  "tests": "5f183643",
+  "starter": "09021ae2",
+  "reference": "1fea412a"
  },
  "mod-4-1": {
   "arg": "workspace",
@@ -239,9 +239,9 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-4-1 ~/taxi",
   "argExample": "~/taxi",
-  "tests": "c12b19e2",
+  "tests": "263b9c0e",
   "starter": "ee476600",
-  "reference": "0a093891"
+  "reference": "3a65d413"
  },
  "mod-4-2": {
   "arg": "workspace",
@@ -249,9 +249,9 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-4-2 ~/seismic",
   "argExample": "~/seismic",
-  "tests": "50a82ec1",
+  "tests": "045edeba",
   "starter": "3fa01040",
-  "reference": "a7cd69f2"
+  "reference": "c5d273f3"
  },
  "mod-4-3": {
   "arg": "workspace",
@@ -259,9 +259,9 @@ window.PROOF = {
   "needsEnv": [],
   "command": "python3 scripts/prove.py mod-4-3 ~/fleet",
   "argExample": "~/fleet",
-  "tests": "3225bcc8",
-  "starter": "9e09fdc0",
-  "reference": "ba375966"
+  "tests": "b9f65b3a",
+  "starter": "c4f9b7f4",
+  "reference": "a77f158c"
  },
  "mod-4-4": {
   "arg": "workspace",
@@ -271,6 +271,6 @@ window.PROOF = {
   "argExample": "~/airflow-lab",
   "tests": "f241ee36",
   "starter": "0fb269a7",
-  "reference": "a2c9a46c"
+  "reference": "df88b9b8"
  }
 };

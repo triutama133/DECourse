@@ -269,7 +269,7 @@ Satu putaran lalu tampak seperti ini:
 
 Cara membuat pemuatan idempoten:
 
-- **Namai keluaran sesuai putaran** (`orders_<run_id>.jsonl`). Pengulangan putaran yang sama menimpa file yang sama, bukan menambah yang kedua.
+- **Namai keluaran sesuai putaran** (`orders_<run_id>.jsonl`). Pengulangan putaran yang sama menimpa file yang sama, bukan menambah yang kedua. Satu jebakan: jika putaran itu sudah **selesai**, checkpoint-nya sudah maju, jadi pengulangannya hanya menerima record terbaru. Menimpa file dengan itu saja akan menghilangkan record sebelumnya, jadi gabungkan dengan isi file yang sudah ada.
 - **Tulis secara atomik**: tulis file sementara di folder yang sama, lalu ganti namanya menimpa nama akhir (`os.replace`). File itu lengkap atau tidak ada, tidak pernah setengah tertulis. Di Python, `fd, tmp = tempfile.mkstemp(dir=folder)` membuat file sementara unik di folder tersebut dan `with os.fdopen(fd, "w", encoding="utf-8") as f:` menulis ke dalamnya sebelum `os.replace(tmp, final_path)`. Lab menerapkan gagasan yang sama pada file checkpoint sendiri, sehingga crash tidak bisa meninggalkan checkpoint rusak.
 - **Deduplikasi** berdasarkan id record, simpan versi dengan `updated_at` terbesar, karena record yang sama bisa muncul dua kali (pembaruan tiba di antara halaman).
 

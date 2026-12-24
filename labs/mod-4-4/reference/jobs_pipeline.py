@@ -86,7 +86,10 @@ def jobs_pipeline():
                 rejected.append({"reason": "missing_field", "line": raw})
                 continue
             try:
-                datetime.date.fromisoformat(str(rec.get("posted_at")))
+                posted = str(rec.get("posted_at"))
+                # newer Pythons also read "20260302" and "2026-W10-1"; the contract allows only YYYY-MM-DD
+                if datetime.date.fromisoformat(posted).isoformat() != posted:
+                    raise ValueError
             except ValueError:
                 rejected.append({"reason": "bad_date", "line": raw})
                 continue
@@ -135,7 +138,9 @@ def jobs_pipeline():
             con.execute("DELETE FROM job_skills WHERE ds = ?", [ds])
             con.executemany("INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                             [(ds, r["job_key"], r["title"], r["company"], r["location"], r["salary_min_idr"], r["salary_max_idr"], r["n_sources"]) for r in rows])
-            con.executemany("INSERT INTO job_skills VALUES (?, ?, ?)", [(ds, r["job_key"], s) for r in rows for s in r["skills"]])
+            skills = [(ds, r["job_key"], s) for r in rows for s in r["skills"]]
+            if skills:   # executemany refuses an empty list: a day without any skill must not crash the load
+                con.executemany("INSERT INTO job_skills VALUES (?, ?, ?)", skills)
             con.execute("COMMIT")
         except Exception:
             con.execute("ROLLBACK")

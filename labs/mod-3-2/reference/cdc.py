@@ -33,13 +33,14 @@ def apply_events(state, events):
     """Apply events idempotently: replaying the same events, or delivering them out of order, gives the same state."""
     for ev in events:
         k = (ev["table"], tuple(ev["key"].values()))
-        if ev["pos"] <= state["pos"].get(k, (-1, -1)):
-            continue                                   # already applied, or superseded by a later event for this key
         if ev["old_key"] is not None:                  # the primary key changed: the old row disappears
             old = (ev["table"], tuple(ev["old_key"].values()))
             if ev["pos"] > state["pos"].get(old, (-1, -1)):
                 state["rows"].pop(old, None)
                 state["pos"][old] = ev["pos"]
+        # Only now look at the new key. Two keys, two separate decisions: a later delete of the NEW key does not mean the OLD key was cleaned.
+        if ev["pos"] <= state["pos"].get(k, (-1, -1)):
+            continue                                   # already applied, or superseded by a later event for this key
         if ev["op"] == "d":
             state["rows"].pop(k, None)                 # keep state["pos"][k]: a replayed older insert must not resurrect it
         else:

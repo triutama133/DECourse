@@ -63,6 +63,9 @@ class TestKeyValueStore:
         kv.get("a")            # a is now more recent than b
         kv.set("c", 3)
         assert kv.keys() == ["a", "c"]
+        kv.set("a", 9)         # setting a key makes it the most recent too, so c is now the oldest
+        kv.set("d", 4)
+        assert kv.keys() == ["a", "d"]
 
     def test_expired_keys_go_before_live_ones(self):
         clock = Clock()
@@ -103,6 +106,10 @@ class TestDocumentStore:
     def test_comparison_operators(self, db):
         assert [x["name"] for x in db.find({"age": {"$gte": 18, "$lt": 65}})] == ["Sari", "Citra"]
         assert [x["name"] for x in db.find({"age": {"$gt": 45}})] == ["Dewi"]
+        assert [x["name"] for x in db.find({"age": {"$gte": 45}})] == ["Citra", "Dewi"]
+        assert [x["name"] for x in db.find({"age": {"$lt": 31}})] == ["Budi"]
+        assert [x["name"] for x in db.find({"age": {"$lte": 31}})] == ["Sari", "Budi"]
+        assert [x["name"] for x in db.find({"age": {"$ne": 31}})] == ["Budi", "Citra", "Dewi"]
         assert [x["name"] for x in db.find({"age": {"$in": [17, 70]}})] == ["Budi", "Dewi"]
 
     def test_a_missing_field_never_matches_equality_but_matches_ne(self, db):
@@ -197,6 +204,7 @@ class TestQuorum:
         rs.write("x", w=3)
         with pytest.raises(lab.Unavailable):
             rs.read(r=2, down={1, 2})
+        assert rs.read(r=2, down={0}) == "x", "exactly r replicas up is enough"
 
     def test_a_write_skips_replicas_that_are_down(self):
         rs = lab.ReplicaSet(3)

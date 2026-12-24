@@ -273,7 +273,7 @@ One run then looks like this:
 
 How to make the load idempotent:
 
-- **Name the output after the run** (`orders_<run_id>.jsonl`). A rerun of the same run overwrites the same file instead of adding a second one.
+- **Name the output after the run** (`orders_<run_id>.jsonl`). A rerun of the same run overwrites the same file instead of adding a second one. One trap: if the run had already **finished**, its checkpoint has moved, so the rerun receives only the newest records. Overwriting the file with those would lose the earlier ones, so merge them with what the file already holds.
 - **Write atomically**: write a temporary file in the same folder, then rename it over the final name (`os.replace`). The file is either complete or absent, never half written. In Python, `fd, tmp = tempfile.mkstemp(dir=folder)` creates a unique temporary file in that folder and `with os.fdopen(fd, "w", encoding="utf-8") as f:` writes to it before `os.replace(tmp, final_path)`. The lab applies the same idea to the checkpoint file itself, so a crash cannot leave a corrupt checkpoint.
 - **Deduplicate** by the record's id, keeping the version with the greatest `updated_at`, because the same record may appear twice (an update arrived between pages).
 

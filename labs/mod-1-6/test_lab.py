@@ -252,6 +252,8 @@ class TestSchemaDrift:
         recs = [{"id": 1, "total_idr": 5, "channel": "app"}, {"id": 2, "total_idr": 6, "coupon": "X"}]
         d = lab.detect_schema_drift(self.EXPECTED, recs)
         assert d["new_columns"] == ["channel", "coupon"] and d["missing_columns"] == ["status"]
+        only_none = lab.detect_schema_drift(self.EXPECTED, [{"id": 1, "total_idr": 5, "status": None}])
+        assert only_none["missing_columns"] == [], "a column whose values are all None is present, not missing"
 
     def test_a_type_change_is_reported_with_every_type_seen(self):
         recs = [{"id": 1, "total_idr": 5}, {"id": 2, "total_idr": "Rp 6.000"}, {"id": 3, "total_idr": 7.5}, {"id": 4, "total_idr": None}]
@@ -289,6 +291,10 @@ class TestIncrementalLoad:
         r = self.run(api, tmp_path, run_id="run2")
         rows = self.lines(r["written"])
         assert [(x["id"], x["status"]) for x in rows] == [(26, "paid"), (3, "refunded")] and r["checkpoint"] == "2026-01-01T00:00:27Z"
+        # someone starts the FINISHED run2 again (a "clear" in the scheduler) and one more order has arrived since
+        api.data.append({"id": 27, "status": "paid", "total_idr": 27000, "updated_at": "2026-01-01T00:00:28Z"})
+        r = self.run(api, tmp_path, run_id="run2")
+        assert [x["id"] for x in self.lines(r["written"])] == [26, 3, 27], "a rerun of a finished run must not lose the records it landed the first time"
 
     def test_duplicates_in_one_fetch_keep_the_latest_version(self, api, tmp_path):
         api.data = [dict(ORDERS[0]), dict(ORDERS[0], status="refunded", updated_at="2026-01-01T00:09:00Z")]

@@ -324,7 +324,7 @@ Three details that the lab will teach you the hard way:
 
 - **Use the ingestion time as the watermark** (`_loaded_at`, when the row *arrived*), not the business time (`order_date`). Business time says when something happened; ingestion time says what is new to you. Late and updated data has an old business date and a new ingestion time.
 - **`ref()` must be outside the `is_incremental()` block.** dbt reads every `ref` when it builds the graph, before it knows whether the run is incremental. A `ref` hidden inside the condition fails with "dbt was unable to infer all dependencies"; declare it in a CTE above (or add a `-- depends_on: {{ ref('...') }}` hint).
-- **Prove it.** The lab's tests compare the incrementally maintained table with a from-scratch calculation on the raw data after the second load. Any incremental model deserves exactly that test, because an incorrect incremental model looks perfectly healthy. `dbt run --full-refresh` rebuilds from scratch (use it after logic changes) and a periodic full refresh is a cheap safety net.
+- **Prove it.** The lab's tests compare the incrementally maintained table with a from-scratch calculation on the raw data after the second load. Any incremental model deserves exactly that test, because an incorrect incremental model looks perfectly healthy. `dbt run --full-refresh` rebuilds from scratch (use it after logic changes) and a periodic full refresh is a cheap safety net. It also covers a gap this model has: if a correction moves an order to **another date**, only the new date is rebuilt, and the old date keeps the order until the next full refresh.
 
 ### See it: which dates must be recomputed?
 

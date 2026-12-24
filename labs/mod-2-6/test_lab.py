@@ -132,6 +132,8 @@ class TestClusteringQuality:
 
     def test_a_single_partition_overlaps_only_itself(self):
         assert lab.average_overlap(lab.build_micro_partitions(ROWS[:50], 100), "total") == 1.0
+        touching = [{"rows": [], "min": {"d": 1}, "max": {"d": 10}}, {"rows": [], "min": {"d": 10}, "max": {"d": 20}}]
+        assert lab.average_overlap(touching, "d") == 2.0, "two ranges that share the value 10 overlap"
 
 
 class TestDistribution:

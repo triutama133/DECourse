@@ -130,6 +130,12 @@ def run_gate(data_dir, contract_path, now, out_dir):
         report["reason"] = "reject rate above the contract limit"
         return report
 
+    # A row dated in the future says nothing about how fresh the feed is: one typo ("2099") would make stale data look fresh.
+    valid = [r for r in valid if datetime.fromisoformat(r["order_ts"]) <= now]
+    if not valid:
+        report["status"] = "fail"
+        report["reason"] = "data is stale"
+        return report
     latest = max(datetime.fromisoformat(r["order_ts"]) for r in valid)
     fresh = check_freshness(latest, now, contract["sla"]["freshness_hours"])
     report["checks"]["freshness"] = fresh

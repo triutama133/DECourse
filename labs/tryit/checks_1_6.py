@@ -203,26 +203,32 @@ def ex_1_6_4(ctx):
     with practice_api(ctx) as api:
         if api is None:
             return
-        api.reset()
-        p = subprocess.Popen([sys.executable, "load.py"], cwd=str(ctx.work), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        deadline = time.time() + 20
-        while time.time() < deadline and p.poll() is None and len(read_jsonl(out_p)[0]) < 10:
-            time.sleep(0.05)
-        if p.poll() is not None and len(read_jsonl(out_p)[0]) < 10:
-            _, err = p.communicate()
-            ctx.fail("load.py wrote two pages (10 orders) into out.jsonl before it ended", tail(err) if err.strip() else "it ended early; page size is limit=5 and it should pause after each page")
-            return
-        time.sleep(0.4)                                    # the script is now inside its sleep after a page
-        if sys.platform == "win32":
-            p.terminate()
-        else:
-            p.send_signal(signal.SIGINT)                   # the same as pressing Ctrl+C
-        try:
-            p.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            p.kill()
-        p.communicate()
-        rows, bad = read_jsonl(out_p)
+        for attempt in range(3):                               # on a very busy computer the interruption can come too late: then try again
+            api.reset()
+            p = subprocess.Popen([sys.executable, "load.py"], cwd=str(ctx.work), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            deadline = time.time() + 20
+            while time.time() < deadline and p.poll() is None and len(read_jsonl(out_p)[0]) < 10:
+                time.sleep(0.05)
+            if p.poll() is not None and len(read_jsonl(out_p)[0]) < 10:
+                _, err = p.communicate()
+                ctx.fail("load.py wrote two pages (10 orders) into out.jsonl before it ended", tail(err) if err.strip() else "it ended early; page size is limit=5 and it should pause after each page")
+                return
+            time.sleep(0.4)                                    # the script is now inside its sleep after a page
+            if sys.platform == "win32":
+                p.terminate()
+            else:
+                p.send_signal(signal.SIGINT)                   # the same as pressing Ctrl+C
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+            p.communicate()
+            rows, bad = read_jsonl(out_p)
+            if len(rows) < 25:
+                break
+            if attempt < 2:
+                out_p.unlink(missing_ok=True)
+                ck_p.unlink(missing_ok=True)
         ctx.check(bad == 0, "every line of out.jsonl is complete JSON after the interruption")
         ids = {r.get("id") for r in rows}
         cursor = None

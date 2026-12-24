@@ -409,13 +409,13 @@ def step5(ws, ctx):
         check("the rerun gives exactly the same output (no appended or doubled rows: idempotent)", fingerprint(out) == before,
               f"first run {before}; second run {fingerprint(out)}")
 
-    # the same file delivered twice inside one file
+    # the same file delivered twice inside one file, with an extra column the contract does not know (it differs between the copies)
     dup = work / "delivery_twice.parquet"
-    duckdb.connect().execute(f"COPY (SELECT * FROM read_parquet('{TRIPS}') UNION ALL SELECT * FROM read_parquet('{TRIPS}')) TO '{dup}' (FORMAT parquet)")
+    duckdb.connect().execute(f"COPY (SELECT *, 0.0 AS new_fee FROM read_parquet('{TRIPS}') UNION ALL SELECT *, 0.75 FROM read_parquet('{TRIPS}')) TO '{dup}' (FORMAT parquet)")
     r = run_pipeline(ws, dup, out, "twice")
-    ok = check(f"a delivery in which every row appears twice is accepted ({r['secs']:.0f} s)", r["code"] == 0, tail(r["stderr"] or r["stdout"]))
+    ok = check(f"a delivery in which every row appears twice, plus an unknown extra column new_fee, is accepted ({r['secs']:.0f} s)", r["code"] == 0, tail(r["stderr"] or r["stdout"]))
     if ok:
-        check("duplicates are removed: the output equals the single delivery", fingerprint(out) == before, f"single delivery {before}; doubled delivery {fingerprint(out)}")
+        check("duplicates are removed: the output equals the single delivery", fingerprint(out) == before, f"single delivery {before}; doubled delivery {fingerprint(out)}. Rows are duplicates when the 19 contract columns are identical: ignore new_fee")
         try:
             rep = json.loads((out / "quality_report.json").read_text(encoding="utf-8"))
             n = t["profile"]["rows_total"]
@@ -439,6 +439,13 @@ def step5(ws, ctx):
     r = run_pipeline(ws, bad2, out, "broken")
     check("a delivery with 40% broken rows (reject rate above 5%) is refused with exit code 2", r["code"] == 2, f"exit code {r['code']}. {tail(r['stderr'] or r['stdout'])}")
     check("... and the previous good output is left byte-for-byte untouched", tree_hash(out) == snap, "the gate must run BEFORE anything is written, or build in a temp folder and swap at the end")
+
+    # a delivery with the right columns and no rows
+    bad3 = work / "delivery_empty.parquet"
+    duckdb.connect().execute(f"COPY (SELECT * FROM read_parquet('{TRIPS}') WHERE false) TO '{bad3}' (FORMAT parquet)")
+    r = run_pipeline(ws, bad3, out, "empty")
+    check("an empty delivery is refused with exit code 2, and the previous output is untouched", r["code"] == 2 and tree_hash(out) == snap,
+          f"exit code {r['code']}. {tail(r['stderr'] or r['stdout'])} Check the number of rows before you divide by it")
 
     # still healthy afterwards
     r = run_pipeline(ws, TRIPS, out, "after")

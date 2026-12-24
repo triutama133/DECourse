@@ -250,6 +250,8 @@ Sangat penting membedakan **event yang out of order** dengan **event yang late (
   "raw_payload": { ... }
 }
 ```
+Baris yang **bukan event yang sah** (terpotong, atau ada field yang hilang) masuk ke file yang sama dengan `error_code: "MALFORMED_EVENT"`, `event_id: null`, dan baris mentahnya sebagai `raw_payload`. Stream tetap berjalan, dan tidak ada yang hilang diam-diam.
+
 Tim keandalan sistem (SRE) dapat memantau laju data yang masuk ke DLQ, memicu peringatan jika menara seluler tertentu mengalami keterlambatan paket parah, dan memproses ulang data tersebut di pipeline rekonsiliasi batch offline.
 
 > 💡 **Jeda Praktik 3 (Langkah 3: Watermark Monotonik & Karantina DLQ Late Data):**

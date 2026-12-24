@@ -617,7 +617,7 @@ Gagasan dari bab 3 buku ini muncul di setiap wawancara system design, dan masing
 lalu lintas dalam satu region selalu gratis
 shuffle hanya ditagih pada hari pertama
 @why
-Lalu lintas antar zona berbiaya (di pelajaran $0,02 per GB yang melintas). 33.333 GB pada tarif itu adalah biaya harian nyata yang tidak ditunjukkan rencana query mana pun. Jaga job yang banyak berkomunikasi lintas zona (chatty) di satu zona bila bisa.
+Lalu lintas antar zona ada biayanya (di materi ini $0,02 per GB yang melintas). 33.333 GB pada tarif itu adalah biaya harian nyata yang tidak ditunjukkan rencana query mana pun. Jaga job yang banyak berkomunikasi lintas zona (chatty) di satu zona bila bisa.
 :::
 
 ## @part Opsional: terapkan sungguhan
@@ -725,7 +725,7 @@ Verifikasi terhadap kode referensi: tambahkan prefix `LAB_DIR=reference`. Penguj
 
 ## @chaos Query sebelas jam yang membakar anggaran
 ### @scenario
-Waktu menunjukkan Jumat pukul 22:30 malam. Seorang analis dari divisi marketing menjalankan query eksploratif di data warehouse untuk mencari pelanggan yang membeli dua varian produk secara bersamaan. Karena terburu-buru ingin pulang, ia menggabungkan (join) tabel transaksi pesanan ke dirinya sendiri tanpa menyertakan klausul kondisi join (terjadi Cartesian cross product). Data warehouse bersama yang digunakan memiliki ukuran kapasitas besar, tidak memiliki konfigurasi batas waktu statement timeout, dan durasi auto-suspend disetel ke 1 jam. Query tersebut tidak mengalami error. Ia berjalan membakar komputasi sepanjang malam hingga Sabtu pagi, nonstop selama 11 jam dan membaca 40 TB data.
+Jumat malam, pukul 22:30. Seorang analis dari divisi marketing menjalankan query eksploratif di data warehouse untuk mencari pelanggan yang membeli dua varian produk secara bersamaan. Karena terburu-buru ingin pulang, ia menggabungkan (join) tabel transaksi pesanan ke dirinya sendiri tanpa menyertakan klausul kondisi join (terjadi Cartesian cross product). Data warehouse bersama yang digunakan memiliki ukuran kapasitas besar, tidak memiliki konfigurasi batas waktu statement timeout, dan durasi auto-suspend disetel ke 1 jam. Query tersebut tidak mengalami error. Ia berjalan membakar komputasi sepanjang malam hingga Sabtu pagi, nonstop selama 11 jam dan membaca 40 TB data.
 
 Tidak ada yang menyadarinya: dashboard analitik harian tetap terbuka normal karena ukuran warehouse cukup besar untuk mengeksekusi query lain di samping query monster tersebut. Pada hari Senin pagi, tim finance terkejut melihat tagihan mingguan cloud dan menanyakan mengapa biaya platform data selama satu akhir pekan melampaui total biaya dua minggu sebelumnya. Pada model simulasi lab, query ini menelan biaya $33 pada warehouse 1-kredit; namun pada warehouse enterprise 16-kredit, 11 jam tersebut membakar biaya $528, dan pada serverless engine berbasis scan data, pembacaan 40 TB menelan tambahan ratusan dolar.
 

@@ -92,6 +92,7 @@ class TestFindRunaway:
         log = [q("a", "x", 10), q("b", "x", 10), q("c", "x", 35)]
         assert lab.find_runaway(log, factor=10) == []
         assert lab.find_runaway(log, factor=3) == ["c"]
+        assert lab.find_runaway(log, factor=3.5) == [], "exactly factor times the median does not exceed it"
 
     def test_worst_first(self):
         log = [q("a", "x", 1), q("b", "x", 1), q("c", "x", 1), q("big", "x", 500), q("bigger", "x", 900)]
@@ -115,6 +116,9 @@ class TestForecast:
     def test_under_budget_has_no_breach_day(self):
         f = lab.forecast_month([10.0] * 5, 30, budget=1000)
         assert f["over_budget"] is False and f["breach_day"] is None and f["forecast"] == 300.0
+        f = lab.forecast_month([10.0] * 5, 30, budget=300)
+        assert f["over_budget"] is False and f["breach_day"] is None, "spending exactly the budget is not over it"
+        assert lab.forecast_month([10.0] * 5, 30, budget=295)["breach_day"] == 30, "the last day of the month counts too"
 
     def test_an_already_blown_budget_reports_the_actual_day(self):
         f = lab.forecast_month([50.0, 50.0, 500.0, 10.0], 30, budget=400)

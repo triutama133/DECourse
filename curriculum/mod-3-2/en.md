@@ -407,6 +407,7 @@ A CDC consumer builds or updates a copy of the table, for example a **lakehouse 
 - Key the replica by **primary key**, not by arrival.
 - Remember, per key, the **position `(lsn, seq)` of the last event applied**, and **skip any event that is not newer**. Replaying the same events, or receiving them out of order, then produces the same final state. The tests apply the events twice, and apply them in five random orders, and require the replica to equal the source table every time.
 - A **delete removes the row but keeps the position**, so a replayed older insert cannot resurrect it.
+- An update that **changes the primary key** touches two keys, so decide about each one separately: remove the old key first, then compare the position for the new key. If the delete of the new key arrived first and you skip the whole update, the old row stays forever.
 - A **primary-key change** removes the old key's row and creates the new one.
 - Changes within one transaction must be applied in their sequence, which is why the decoder numbers them.
 
