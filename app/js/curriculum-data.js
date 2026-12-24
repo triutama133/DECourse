@@ -15563,8 +15563,8 @@ window.CURRICULUM_DATA = [
    "en": "KopiKu grows to 500 stores. Work on the problems that only appear in a large company, one mission at a time, free on your own computer."
   },
   "badge": {
-   "id": "Opsional",
-   "en": "Optional"
+   "id": "Perusahaan Besar",
+   "en": "Big Company"
   },
   "badgeColor": "amber",
   "optional": true,
