@@ -30,7 +30,7 @@ TOOLS = {
     "mod-3-5": {"docker": "PostgreSQL with pgvector, on Python 3.14"},
     "mod-1-3": {"docker": "PostgreSQL for the EXPLAIN lab, on Python 3.14"},
 }
-NEEDS_POSTGRES = {"mod-1-3": "lab13", "mod-3-2": "lab32", "mod-3-5": "lab35"}   # pgserver has no Python 3.14 build
+NEEDS_POSTGRES = {"mod-1-3": "lab13", "mod-3-2": "lab32", "mod-3-5": "lab35", "mod-5-1": "lab51"}   # pgserver has no Python 3.14 build
 CAPSTONE_DIRS = {"mod-4-1": "~/taxi", "mod-4-2": "~/seismic", "mod-4-3": "~/fleet", "mod-4-4": "~/airflow-lab", "mod-5-1": "~/bigco"}
 
 

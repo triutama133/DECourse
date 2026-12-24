@@ -1,17 +1,18 @@
 ---
 title: Big Company Missions: KopiKu Grows to 500 Stores
 duration: one or two evenings per mission
-summary: Optional missions for after the capstones. KopiKu now has 500 stores and several data teams, and new kinds of problems appear: a test that must never touch real reports, and more missions to come. You get the rules and a checker; you write the solution on your own computer, for free.
+summary: Optional missions for after the capstones. KopiKu now has 500 stores and several data teams, and new kinds of problems appear: a test that must never touch real reports, customer data that too many people can see, and more missions to come. You get the rules and a checker; you write the solution on your own computer, for free.
 why: Small projects teach you to make a pipeline work. In a large company most pipelines already work. The hard part is changing them without breaking the work of other people. Interviewers ask about exactly this, and few beginner courses let you practise it.
 ---
 
 ## @outcomes
 - Run one pipeline in two environments, dev and production, with all differences in a config file
 - Block a production run until exactly the same code and config have passed in dev
+- Give each job in the company exactly the access it needs in PostgreSQL, and prove what each person cannot see
 - Explain to an interviewer how a change travels from your laptop to production, and what stops a bad one
 
 ## @prereq
-Finish at least one capstone first (4.1 is the best match). You need Module 0.1 (virtual environment), 1.2 (idempotency, command-line options), 2.1 (DuckDB) and 2.5 (quality gates). Everything runs on your own computer. No cloud account is needed and nothing costs money.
+Finish at least one capstone first (4.1 is the best match). You need Module 0.1 (virtual environment), 1.2 (idempotency, command-line options), 2.1 (DuckDB) and 2.5 (quality gates). Mission 2 also uses 1.3 (PostgreSQL). Everything runs on your own computer. No cloud account is needed and nothing costs money.
 
 ## @lesson How the missions work {optional}
 > **In short:** each mission is one problem from a large company. You get rules, a starter file and a checker. You write the solution yourself.
@@ -147,6 +148,126 @@ One difference is important: in a real company, a person cannot write into prod 
 
 **What you can now say in an interview:** "I ran one pipeline in dev and prod with all differences in config. A production run was refused unless a fingerprint of exactly that code and config had passed in dev, and I tested that a changed config closes the gate again."
 
+## @lesson Mission 2: who may see what {optional}
+> **In short:** today every login at KopiKu can read every phone number and delete every sale. You close everything first, and then open exactly what each job needs. This is called **least privilege**.
+
+### The story
+A student does an internship at the marketing team. On the second day the student opens the customer table, just to look around, and sees the names, phone numbers and birth dates of all customers. Nothing was hacked. Years ago, when KopiKu had one shop, somebody wrote "everybody may do everything", because it was easy. Nobody ever changed it.
+
+Personal data is protected by law, in Indonesia (UU PDP) and in many other countries. "Nobody noticed" is not an excuse. So the data team gets this job.
+
+### Set up
+This mission uses a real PostgreSQL. The checker starts a small private one and throws it away afterwards.
+
+```bash
+pip install -r labs/mod-5-1/requirements.txt
+cp -r labs/mod-5-1/starter/m2 ~/bigco/
+python3 labs/mod-5-1/check.py ~/bigco --mission 2
+```
+
+You should see `Summary: 6 passed, 14 failed`. (On Python 3.14 there is no embedded PostgreSQL. Run `python3 scripts/doctor.py mod-5-1`: it shows the Docker commands.)
+
+There is also a small helper. It runs one query **as one of KopiKu's people**, so you see what they see:
+
+> 🛠 **Try it (5 min, in your own terminal).** Dewi is an analyst. Ask for customer data with her login, with the rights of today:
+> `python3 labs/mod-5-1/ask_as.py ~/bigco kopiku_dewi "SELECT full_name, email FROM crm.customers LIMIT 2" --today`
+> **You should see:** two names with their email addresses. When your mission is finished, run the same line without `--today`: the answer is `permission denied for schema crm`.
+
+### Four ideas
+**1. Give rights to a job, not to a person.** In PostgreSQL a login and a group are both called a **role**. KopiKu has four groups: `kopiku_loader`, `kopiku_analyst`, `kopiku_support` and `kopiku_manager`. People are members of a group. A new analyst joins the group and has the right access in one second. Someone who leaves the team leaves the group, and nothing is forgotten.
+
+**2. Close first, then open.** `GRANT` opens and `REVOKE` closes. `PUBLIC` is a special name: it means every login, also the ones that somebody makes tomorrow. To read a table a role needs **two** rights: `USAGE` on the schema (the door of the building) and `SELECT` on the table (the door of the room).
+
+```sql
+REVOKE ALL ON ALL TABLES IN SCHEMA crm FROM PUBLIC;
+GRANT USAGE ON SCHEMA crm TO kopiku_support;
+```
+
+There is one hidden door. `ALTER DEFAULT PRIVILEGES` decides who may use tables that **do not exist yet**. In KopiKu's database it opens every new table for everybody. If you close only the tables of today, the problem is back tomorrow.
+
+**3. Show fewer columns.** An analyst wants to know how many customers live in Bandung, and how old they are. For this nobody needs a name or a phone number. There are two tools:
+- A **view** with only the safe columns. A normal view runs with the rights of its **owner**, so the analyst can read the view without any right on the table behind it.
+- A right on **some columns**: `GRANT SELECT (customer_id, full_name) ON crm.customers TO ...`. Then `SELECT *` fails, and only the named columns work.
+
+**4. Show fewer rows.** The manager of store 3 may see the sales of store 3 only. You could make one view per store, but then you have 500 views. **Row-level security** does it with one rule, a **policy**. The database adds the policy to every query, whatever the user writes:
+
+```sql
+ALTER TABLE sales.sales ENABLE ROW LEVEL SECURITY;
+CREATE POLICY manager_own_stores ON sales.sales FOR SELECT TO kopiku_manager
+    USING (store_id IN (SELECT m.store_id FROM sales.store_managers AS m WHERE m.login = current_user));
+```
+
+`current_user` is the login that asks. Be careful with the first line: as soon as row-level security is on, a group **without** a policy sees zero rows, and there is no error message.
+
+:::ask You switch on row-level security for sales.sales and write a policy for the managers only. What does the analyst see now?
+@options
+all rows, because the policy is only about managers
+an error that says permission denied
+* zero rows, and no error at all
+@why
+With row-level security on, everything is hidden unless a policy shows it. The analyst still has SELECT, so there is no error, just an empty answer. A dashboard would show 0 sales. That is why each group that uses the table needs its own policy.
+:::
+
+:::drill python The rows a manager may see
+A policy is a filter that the database adds for you. Build the same filter in Python. `sales` is a list of dictionaries with `store_id`. `managers` is a list of pairs `(login, store_id)`. Write `visible_sales(sales, managers, login)`: it returns only the sales of the stores of this login.
+@starter
+# write your function below this line
+
+@check
+defines("visible_sales") ## Define visible_sales(sales, managers, login).
+visible_sales([{"store_id": 1}, {"store_id": 3}], [("ani", 1), ("budi", 3)], "ani") == [{"store_id": 1}] ## Ani sees store 1.
+visible_sales([{"store_id": 1}, {"store_id": 2}, {"store_id": 3}], [("ani", 1), ("ani", 2)], "ani") == [{"store_id": 1}, {"store_id": 2}] ## A manager can have two stores.
+visible_sales([{"store_id": 1}], [("ani", 1)], "rudi") == [] ## Not in the list: no rows.
+@hint
+First collect the stores of this login in a set. Then keep the sales whose `store_id` is in the set.
+@solution
+def visible_sales(sales, managers, login):
+    stores = {store for name, store in managers if name == login}
+    return [s for s in sales if s["store_id"] in stores]
+:::
+
+:::drill python What an analyst may know about a customer
+Write `safe_customer(customer)`. It gets a dictionary with `customer_id`, `full_name`, `phone`, `birth_date` (text such as `"1990-05-17"`) and `city`. It returns a **new** dictionary with only `customer_id`, `city` and `birth_year` (a whole number).
+@starter
+# write your function below this line
+
+@check
+defines("safe_customer") ## Define safe_customer(customer).
+safe_customer({"customer_id": 7, "full_name": "Customer 7", "phone": "+62800", "birth_date": "1990-05-17", "city": "Medan"}) == {"customer_id": 7, "city": "Medan", "birth_year": 1990} ## Three fields, and the year is a number.
+"email" not in safe_customer({"customer_id": 7, "full_name": "x", "phone": "x", "birth_date": "1990-05-17", "city": "Medan", "email": "x@example.com"}) ## A new column in the source must not leak through.
+@hint
+Name the fields that you want. Do not copy the dictionary and delete fields: a new field would then slip through. The year is `int(customer["birth_date"][:4])`.
+@solution
+def safe_customer(customer):
+    return {"customer_id": customer["customer_id"], "city": customer["city"], "birth_year": int(customer["birth_date"][:4])}
+:::
+
+:::talk The hashed phone number
+@teacher Marketing wants to recognise the same customer in two systems. A colleague says: "Put the MD5 hash of the phone number in the safe view. Nobody can turn a hash back into a number."
+@ask What do you answer?
+@choice Good idea: a hash cannot be reversed, so it is anonymous | It is true that you cannot calculate backwards. But think of somebody who has a computer and a list of all possible phone numbers. Try again.
+@choice * No: someone can hash every possible phone number and compare | Right. There are not many possible phone numbers for a computer. It hashes all of them and looks up yours. A hash of a phone number is still personal data.
+@choice Better use SHA-256, because MD5 is old and weak | SHA-256 is stronger in other ways, but the trick is the same: hash all possible numbers and compare. Try again.
+@teacher If two systems must recognise one customer, use a number that means nothing outside KopiKu, such as `customer_id`. Or use a hash with a secret key, and keep that key away from the analysts.
+:::
+
+### The six rules
+The full text is at the top of `~/bigco/m2/grants.sql`. In short:
+
+1. The file can run twice. Rights go to groups, never to a person or to `PUBLIC`.
+2. Close everything that is open today, also for new tables. One person has a leftover right: find it in `m2_setup.sql`.
+3. The loader adds customers and sales. It cannot read, change or delete.
+4. The analyst reads all sales, and the view `mart.customers_safe(customer_id, city, birth_year)`.
+5. Support reads `customer_id`, `full_name` and `phone`, nothing else.
+6. A manager reads only the sales of the stores listed for this login in `sales.store_managers`, and cannot change that list.
+
+> 💡 **Practice pause:** open `labs/mod-5-1/m2_setup.sql` and read the last ten lines. For each `GRANT`, say aloud who gets what. Then write rule 2 and run the checker before you open anything.
+
+### How large companies do this
+Snowflake, BigQuery and Databricks have the same ideas with other names: masking policies for columns, row access policies for rows, and groups that come from the company's login system. The rights live in Git, as your `grants.sql` does, and a change needs a review. A few times a year somebody asks for the list "who can see what", and compares it with what each job needs.
+
+**What you can now say in an interview:** "I replaced open access with least privilege in PostgreSQL: rights only for groups, a view without personal data, column rights for support, and row-level security so that each manager sees only their own stores. I tested it by logging in as each person, and I also tested what they must not see."
+
 ## @lab Lab: the missions
 Each mission has its own folder in your workspace `~/bigco` and its own part of the checker. Do them in any speed you like.
 
@@ -156,20 +277,29 @@ Each mission has its own folder in your workspace `~/bigco` and its own part of 
 3. **Mission 1, the reasons to stop.** Write rule 6 (no ticket, exit code 4) and rule 4 (too many rejected rows, exit code 3). Nothing may be written before these checks.
 4. **Mission 1, the work.** Write rule 3 (delete the days of the file and insert them again, in one transaction) and rule 5 (the ticket).
 5. **Try it like a user.** Run dev, then prod, on `labs/mod-5-1/data/sales_2026-03-01.csv` with `--home ~/bigco/m1/home`. Change one letter in a comment of `pipeline.py` and run prod again: it must refuse.
-6. **Proof.** When `--mission all` passes, run `python3 scripts/prove.py mod-5-1 ~/bigco`.
+6. **Mission 2, close.** Copy `labs/mod-5-1/starter/m2` into `~/bigco`, read `labs/mod-5-1/m2_setup.sql`, and write rule 2 in `~/bigco/m2/grants.sql`. Run the checker with `--mission 2`.
+7. **Mission 2, open.** Write rules 3, 4 and 5, one group at a time. After each one, look through the eyes of that person with `ask_as.py`.
+8. **Mission 2, rows.** Write rule 6 last. When the analyst suddenly sees zero rows, you know which policy is missing.
+9. **Proof.** When `--mission all` passes, run `python3 scripts/prove.py mod-5-1 ~/bigco`.
 
 ### @files
 - labs/mod-5-1/starter/m1/pipeline.py :: Mission 1: your working file, with the six rules at the top :: starter
 - labs/mod-5-1/starter/m1/config.json :: Mission 1: the settings of dev and prod :: starter
+- labs/mod-5-1/starter/m2/grants.sql :: Mission 2: your working file, with the six rules at the top :: starter
+- labs/mod-5-1/m2_setup.sql :: Mission 2: the database and the rights of today :: data
+- labs/mod-5-1/ask_as.py :: Mission 2: run a query as one of KopiKu's people :: config
 - labs/mod-5-1/check.py :: The checker: one part per mission, three hint levels :: test
 - labs/mod-5-1/check_m1.py :: The checks of mission 1 :: test
+- labs/mod-5-1/check_m2.py :: The checks of mission 2 :: test
+- labs/mod-5-1/m2_db.py :: Starts the private PostgreSQL for mission 2 :: config
 - labs/mod-5-1/fetch_data.py :: Makes three days of sales for 500 stores and verifies their hash :: config
-- labs/mod-5-1/requirements.txt :: DuckDB :: config
+- labs/mod-5-1/requirements.txt :: DuckDB, and PostgreSQL for mission 2 :: config
 
 ### @deliverables
 - `python3 labs/mod-5-1/check.py ~/bigco --mission all` passes on your own computer
 - You can explain why dev and prod run the same code, and where their differences live
 - You can explain what the fingerprint covers, and why a changed config must close the gate too
+- You can say for each of the four groups what it can see, what it cannot see, and which line of `grants.sql` decides that
 
 ### @verify
 ```bash
@@ -263,8 +393,26 @@ People will always make mistakes, so give the mistakes a harmless place to happe
 
 > The gate stops mistakes, not cheating. Real companies also take write access to production away from personal logins, which is the subject of access control.
 
+### You switch on row-level security and one dashboard suddenly shows 0 sales. What is the likely cause?
+- [ ] The policy deleted the old rows, so that the table has to be loaded again from the source
+- [x] The group of the dashboard has no policy, so it gets an empty answer instead of an error
+- [ ] Row-level security makes queries so slow that the dashboard stops waiting for an answer
+- [ ] The dashboard has lost its right to use the schema, and it hides the error from its users
+
+> With row-level security on, rows are hidden unless a policy shows them. A missing `SELECT` or `USAGE` gives an error. A missing policy gives silence.
+
+### Why give rights to a group and not directly to a person?
+- [ ] PostgreSQL does not allow a GRANT to a login, so there is no other way to do it anyway
+- [ ] A group is faster, because the database has to check only one right for each query
+- [x] When somebody joins or leaves a job, one membership changes and no old right is left behind
+- [ ] The members of a group can see each other's queries, which makes a yearly review easier
+
+> Rights given to a person "for one afternoon" are easy to forget. In this mission one of them was two years old.
+
 ## @resources
 - [The Twelve-Factor App: Config](https://12factor.net/config)
 - [GitHub Docs: Managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+- [PostgreSQL documentation: Privileges](https://www.postgresql.org/docs/16/ddl-priv.html)
+- [PostgreSQL documentation: Row Security Policies](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)
 - [DuckDB documentation: Transactions](https://duckdb.org/docs/stable/sql/statements/transactions)
 - [Python documentation: hashlib](https://docs.python.org/3/library/hashlib.html)

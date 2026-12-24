@@ -1,17 +1,18 @@
 ---
 title: Misi Perusahaan Besar: KopiKu Tumbuh Menjadi 500 Toko
 duration: satu atau dua malam per misi
-summary: Misi opsional untuk dikerjakan setelah capstone. KopiKu kini punya 500 toko dan beberapa tim data, dan masalah jenis baru muncul: uji coba yang tidak boleh menyentuh laporan asli, dan misi lain yang akan menyusul. Anda mendapat aturan dan pemeriksa; solusinya Anda tulis di komputer sendiri, gratis.
+summary: Misi opsional untuk dikerjakan setelah capstone. KopiKu kini punya 500 toko dan beberapa tim data, dan masalah jenis baru muncul: uji coba yang tidak boleh menyentuh laporan asli, data pelanggan yang bisa dilihat terlalu banyak orang, dan misi lain yang akan menyusul. Anda mendapat aturan dan pemeriksa; solusinya Anda tulis di komputer sendiri, gratis.
 why: Proyek kecil mengajari Anda membuat pipeline berjalan. Di perusahaan besar, sebagian besar pipeline sudah berjalan. Yang sulit adalah mengubahnya tanpa merusak pekerjaan orang lain. Pewawancara menanyakan hal ini, dan tidak banyak kursus pemula yang memberi kesempatan melatihnya.
 ---
 
 ## @outcomes
 - Menjalankan satu pipeline di dua environment, dev dan produksi, dengan semua perbedaan di file config
 - Menahan proses di produksi sampai kode dan config yang persis sama lulus di dev
+- Memberi setiap pekerjaan di perusahaan persis akses yang dibutuhkan di PostgreSQL, dan membuktikan apa yang tidak bisa dilihat setiap orang
 - Menjelaskan kepada pewawancara bagaimana perubahan berjalan dari laptop Anda ke produksi, dan apa yang menghentikan perubahan yang buruk
 
 ## @prereq
-Selesaikan minimal satu capstone dulu (4.1 paling cocok). Anda perlu Modul 0.1 (virtual environment), 1.2 (idempotensi, opsi command line), 2.1 (DuckDB), dan 2.5 (quality gate). Semuanya berjalan di komputer Anda sendiri. Anda tidak perlu akun cloud dan tidak ada biaya.
+Selesaikan minimal satu capstone dulu (4.1 paling cocok). Anda perlu Modul 0.1 (virtual environment), 1.2 (idempotensi, opsi command line), 2.1 (DuckDB), dan 2.5 (quality gate). Misi 2 juga memakai 1.3 (PostgreSQL). Semuanya berjalan di komputer Anda sendiri. Anda tidak perlu akun cloud dan tidak ada biaya.
 
 ## @lesson Cara kerja misi {optional}
 > **Singkatnya:** setiap misi adalah satu masalah dari perusahaan besar. Anda mendapat aturan, file awal, dan pemeriksa. Solusinya Anda tulis sendiri.
@@ -147,6 +148,126 @@ Ada satu perbedaan penting: di perusahaan sungguhan, seseorang sama sekali tidak
 
 **Yang kini bisa Anda katakan saat wawancara:** "Saya menjalankan satu pipeline di dev dan prod dengan semua perbedaan di config. Proses prod ditolak kecuali sidik jari dari persis kode dan config itu sudah lulus di dev, dan saya menguji bahwa perubahan config menutup gerbangnya lagi."
 
+## @lesson Misi 2: siapa boleh melihat apa {optional}
+> **Singkatnya:** hari ini setiap login di KopiKu bisa membaca semua nomor telepon dan menghapus semua penjualan. Anda menutup semuanya dulu, lalu membuka persis apa yang dibutuhkan setiap pekerjaan. Ini disebut **least privilege** (hak akses minimum).
+
+### Ceritanya
+Seorang mahasiswa magang di tim pemasaran. Pada hari kedua ia membuka tabel pelanggan, sekadar melihat-lihat, dan menemukan nama, nomor telepon, dan tanggal lahir semua pelanggan. Tidak ada yang diretas. Bertahun-tahun lalu, ketika KopiKu baru punya satu toko, seseorang menulis "semua orang boleh melakukan semuanya" karena itu mudah. Tidak ada yang pernah mengubahnya.
+
+Data pribadi dilindungi undang-undang, di Indonesia (UU PDP) dan di banyak negara lain. "Tidak ada yang sadar" bukan alasan. Jadi tim data mendapat tugas ini.
+
+### Persiapan
+Misi ini memakai PostgreSQL sungguhan. Pemeriksa menjalankan satu PostgreSQL kecil yang terpisah dan membuangnya setelah selesai.
+
+```bash
+pip install -r labs/mod-5-1/requirements.txt
+cp -r labs/mod-5-1/starter/m2 ~/bigco/
+python3 labs/mod-5-1/check.py ~/bigco --mission 2
+```
+
+Anda akan melihat `Summary: 6 passed, 14 failed`. (Di Python 3.14 tidak ada PostgreSQL bawaan. Jalankan `python3 scripts/doctor.py mod-5-1`: perintah Docker-nya ditampilkan di sana.)
+
+Ada juga alat bantu kecil. Ia menjalankan satu query **sebagai salah satu orang di KopiKu**, sehingga Anda melihat apa yang mereka lihat:
+
+> 🛠 **Coba sendiri (5 menit, di terminal Anda).** Dewi adalah analis. Minta data pelanggan dengan login Dewi, dengan hak akses hari ini:
+> `python3 labs/mod-5-1/ask_as.py ~/bigco kopiku_dewi "SELECT full_name, email FROM crm.customers LIMIT 2" --today`
+> **Seharusnya Anda melihat:** dua nama beserta alamat email-nya. Setelah misi Anda selesai, jalankan baris yang sama tanpa `--today`: jawabannya `permission denied for schema crm`.
+
+### Empat gagasan
+**1. Beri hak kepada pekerjaan, bukan kepada orang.** Di PostgreSQL, login dan grup sama-sama disebut **role**. KopiKu punya empat grup: `kopiku_loader`, `kopiku_analyst`, `kopiku_support`, dan `kopiku_manager`. Orang menjadi anggota grup. Analis baru masuk ke grup dan dalam satu detik punya akses yang tepat. Orang yang pindah tim keluar dari grup, dan tidak ada hak yang tertinggal.
+
+**2. Tutup dulu, baru buka.** `GRANT` membuka dan `REVOKE` menutup. `PUBLIC` adalah nama khusus: artinya setiap login, termasuk yang baru dibuat besok. Untuk membaca tabel, sebuah role perlu **dua** hak: `USAGE` pada schema (pintu gedung) dan `SELECT` pada tabel (pintu ruangan).
+
+```sql
+REVOKE ALL ON ALL TABLES IN SCHEMA crm FROM PUBLIC;
+GRANT USAGE ON SCHEMA crm TO kopiku_support;
+```
+
+Ada satu pintu tersembunyi. `ALTER DEFAULT PRIVILEGES` menentukan siapa yang boleh memakai tabel yang **belum ada**. Di database KopiKu, aturan ini membuka setiap tabel baru untuk semua orang. Kalau Anda hanya menutup tabel yang ada hari ini, masalahnya kembali besok.
+
+**3. Tampilkan lebih sedikit kolom.** Analis ingin tahu berapa banyak pelanggan yang tinggal di Bandung, dan berapa umur mereka. Untuk itu tidak ada yang butuh nama atau nomor telepon. Ada dua alat:
+- Sebuah **view** yang hanya berisi kolom aman. View biasa berjalan dengan hak **pemiliknya**, sehingga analis bisa membaca view tanpa hak apa pun pada tabel di belakangnya.
+- Hak atas **beberapa kolom**: `GRANT SELECT (customer_id, full_name) ON crm.customers TO ...`. Dengan begitu `SELECT *` gagal, dan hanya kolom yang disebut yang bisa dibaca.
+
+**4. Tampilkan lebih sedikit baris.** Manajer toko 3 hanya boleh melihat penjualan toko 3. Anda bisa membuat satu view per toko, tetapi nanti ada 500 view. **Row-level security** (keamanan tingkat baris) melakukannya dengan satu aturan, yaitu **policy**. Database menambahkan policy itu ke setiap query, apa pun yang ditulis pengguna:
+
+```sql
+ALTER TABLE sales.sales ENABLE ROW LEVEL SECURITY;
+CREATE POLICY manager_own_stores ON sales.sales FOR SELECT TO kopiku_manager
+    USING (store_id IN (SELECT m.store_id FROM sales.store_managers AS m WHERE m.login = current_user));
+```
+
+`current_user` adalah login yang bertanya. Hati-hati dengan baris pertama: begitu row-level security aktif, grup yang **tidak punya** policy melihat nol baris, dan tidak ada pesan error.
+
+:::ask Anda mengaktifkan row-level security untuk sales.sales dan hanya menulis policy untuk manajer. Apa yang sekarang dilihat analis?
+@options
+semua baris, karena policy itu hanya tentang manajer
+error yang berbunyi permission denied
+* nol baris, dan sama sekali tidak ada error
+@why
+Dengan row-level security aktif, semuanya tersembunyi kecuali ada policy yang menampilkannya. Analis masih punya SELECT, jadi tidak ada error, hanya jawaban kosong. Dashboard akan menampilkan 0 penjualan. Karena itu setiap grup yang memakai tabel ini perlu policy sendiri.
+:::
+
+:::drill python Baris yang boleh dilihat manajer
+Policy adalah filter yang ditambahkan database untuk Anda. Buat filter yang sama di Python. `sales` adalah list berisi dictionary dengan `store_id`. `managers` adalah list berisi pasangan `(login, store_id)`. Tulis `visible_sales(sales, managers, login)`: fungsi ini hanya mengembalikan penjualan dari toko milik login tersebut.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("visible_sales") ## Definisikan visible_sales(sales, managers, login).
+visible_sales([{"store_id": 1}, {"store_id": 3}], [("ani", 1), ("budi", 3)], "ani") == [{"store_id": 1}] ## Ani melihat toko 1.
+visible_sales([{"store_id": 1}, {"store_id": 2}, {"store_id": 3}], [("ani", 1), ("ani", 2)], "ani") == [{"store_id": 1}, {"store_id": 2}] ## Satu manajer bisa punya dua toko.
+visible_sales([{"store_id": 1}], [("ani", 1)], "rudi") == [] ## Tidak ada di daftar: tidak ada baris.
+@hint
+Kumpulkan dulu toko milik login ini ke dalam sebuah set. Lalu simpan penjualan yang `store_id`-nya ada di set itu.
+@solution
+def visible_sales(sales, managers, login):
+    stores = {store for name, store in managers if name == login}
+    return [s for s in sales if s["store_id"] in stores]
+:::
+
+:::drill python Yang boleh diketahui analis tentang pelanggan
+Tulis `safe_customer(customer)`. Fungsi ini menerima dictionary dengan `customer_id`, `full_name`, `phone`, `birth_date` (teks seperti `"1990-05-17"`), dan `city`. Ia mengembalikan dictionary **baru** yang hanya berisi `customer_id`, `city`, dan `birth_year` (bilangan bulat).
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("safe_customer") ## Definisikan safe_customer(customer).
+safe_customer({"customer_id": 7, "full_name": "Customer 7", "phone": "+62800", "birth_date": "1990-05-17", "city": "Medan"}) == {"customer_id": 7, "city": "Medan", "birth_year": 1990} ## Tiga field, dan tahunnya berupa angka.
+"email" not in safe_customer({"customer_id": 7, "full_name": "x", "phone": "x", "birth_date": "1990-05-17", "city": "Medan", "email": "x@example.com"}) ## Kolom baru di sumber tidak boleh ikut bocor.
+@hint
+Sebutkan field yang Anda inginkan. Jangan menyalin dictionary lalu menghapus field: field baru akan lolos. Tahunnya adalah `int(customer["birth_date"][:4])`.
+@solution
+def safe_customer(customer):
+    return {"customer_id": customer["customer_id"], "city": customer["city"], "birth_year": int(customer["birth_date"][:4])}
+:::
+
+:::talk Nomor telepon yang di-hash
+@teacher Tim pemasaran ingin mengenali pelanggan yang sama di dua sistem. Seorang rekan berkata: "Masukkan saja hash MD5 dari nomor teleponnya ke view yang aman. Tidak ada yang bisa mengubah hash kembali menjadi nomor."
+@ask Apa jawaban Anda?
+@choice Ide bagus: hash tidak bisa dibalik, jadi datanya anonim | Benar bahwa hash tidak bisa dihitung mundur. Tetapi bayangkan seseorang yang punya komputer dan daftar semua nomor telepon yang mungkin. Coba lagi.
+@choice * Jangan: seseorang bisa meng-hash semua nomor yang mungkin lalu mencocokkannya | Tepat. Bagi komputer, jumlah nomor telepon yang mungkin tidak banyak. Ia meng-hash semuanya lalu mencari nomor Anda. Hash dari nomor telepon tetap data pribadi.
+@choice Lebih baik pakai SHA-256, karena MD5 sudah tua dan lemah | SHA-256 lebih kuat dalam hal lain, tetapi triknya tetap sama: hash semua nomor yang mungkin lalu cocokkan. Coba lagi.
+@teacher Kalau dua sistem harus mengenali satu pelanggan, pakai nomor yang tidak berarti apa-apa di luar KopiKu, misalnya `customer_id`. Atau pakai hash dengan kunci rahasia, dan jauhkan kunci itu dari para analis.
+:::
+
+### Enam aturan
+Teks lengkapnya ada di bagian atas `~/bigco/m2/grants.sql`. Singkatnya:
+
+1. File ini bisa dijalankan dua kali. Hak diberikan kepada grup, tidak pernah kepada orang atau `PUBLIC`.
+2. Tutup semua yang terbuka hari ini, juga untuk tabel baru. Ada satu orang yang punya hak sisa: temukan di `m2_setup.sql`.
+3. Loader menambahkan pelanggan dan penjualan. Ia tidak bisa membaca, mengubah, atau menghapus.
+4. Analis membaca semua penjualan, dan view `mart.customers_safe(customer_id, city, birth_year)`.
+5. Support membaca `customer_id`, `full_name`, dan `phone`, tidak lebih.
+6. Manajer hanya membaca penjualan dari toko yang tercatat untuk login-nya di `sales.store_managers`, dan tidak bisa mengubah daftar itu.
+
+> 💡 **Jeda latihan:** buka `labs/mod-5-1/m2_setup.sql` dan baca sepuluh baris terakhir. Untuk setiap `GRANT`, ucapkan siapa mendapat apa. Lalu tulis aturan 2 dan jalankan pemeriksa sebelum Anda membuka apa pun.
+
+### Cara perusahaan besar melakukannya
+Snowflake, BigQuery, dan Databricks punya gagasan yang sama dengan nama lain: masking policy untuk kolom, row access policy untuk baris, dan grup yang berasal dari sistem login perusahaan. Hak akses disimpan di Git, seperti `grants.sql` Anda, dan setiap perubahan harus ditinjau. Beberapa kali setahun seseorang meminta daftar "siapa bisa melihat apa", lalu membandingkannya dengan kebutuhan setiap pekerjaan.
+
+**Yang kini bisa Anda katakan saat wawancara:** "Saya mengganti akses terbuka dengan least privilege di PostgreSQL: hak hanya untuk grup, view tanpa data pribadi, hak per kolom untuk support, dan row-level security sehingga setiap manajer hanya melihat tokonya sendiri. Saya mengujinya dengan login sebagai setiap orang, dan saya juga menguji apa yang tidak boleh mereka lihat."
+
 ## @lab Lab: misi-misinya
 Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pemeriksa. Kerjakan dengan kecepatan yang Anda suka.
 
@@ -156,20 +277,29 @@ Setiap misi punya folder sendiri di workspace `~/bigco` dan bagian sendiri di pe
 3. **Misi 1, alasan untuk berhenti.** Tulis aturan 6 (tidak ada tiket, exit code 4) dan aturan 4 (terlalu banyak baris ditolak, exit code 3). Tidak boleh ada yang ditulis sebelum pemeriksaan ini.
 4. **Misi 1, pekerjaannya.** Tulis aturan 3 (hapus hari-hari yang ada di file lalu masukkan lagi, dalam satu transaksi) dan aturan 5 (tiketnya).
 5. **Coba seperti pengguna.** Jalankan dev, lalu prod, pada `labs/mod-5-1/data/sales_2026-03-01.csv` dengan `--home ~/bigco/m1/home`. Ubah satu huruf di komentar `pipeline.py` dan jalankan prod lagi: ia harus menolak.
-6. **Bukti.** Setelah `--mission all` lulus, jalankan `python3 scripts/prove.py mod-5-1 ~/bigco`.
+6. **Misi 2, tutup.** Salin `labs/mod-5-1/starter/m2` ke `~/bigco`, baca `labs/mod-5-1/m2_setup.sql`, lalu tulis aturan 2 di `~/bigco/m2/grants.sql`. Jalankan pemeriksa dengan `--mission 2`.
+7. **Misi 2, buka.** Tulis aturan 3, 4, dan 5, satu grup setiap kali. Setelah masing-masing, lihat dari mata orang itu dengan `ask_as.py`.
+8. **Misi 2, baris.** Tulis aturan 6 paling akhir. Kalau analis tiba-tiba melihat nol baris, Anda tahu policy mana yang belum ada.
+9. **Bukti.** Setelah `--mission all` lulus, jalankan `python3 scripts/prove.py mod-5-1 ~/bigco`.
 
 ### @files
 - labs/mod-5-1/starter/m1/pipeline.py :: Misi 1: file kerja Anda, dengan enam aturan di bagian atas :: starter
 - labs/mod-5-1/starter/m1/config.json :: Misi 1: pengaturan dev dan prod :: starter
+- labs/mod-5-1/starter/m2/grants.sql :: Misi 2: file kerja Anda, dengan enam aturan di bagian atas :: starter
+- labs/mod-5-1/m2_setup.sql :: Misi 2: database dan hak akses hari ini :: data
+- labs/mod-5-1/ask_as.py :: Misi 2: jalankan query sebagai salah satu orang di KopiKu :: config
 - labs/mod-5-1/check.py :: Pemeriksa: satu bagian per misi, tiga tingkat petunjuk :: test
 - labs/mod-5-1/check_m1.py :: Pemeriksaan untuk misi 1 :: test
+- labs/mod-5-1/check_m2.py :: Pemeriksaan untuk misi 2 :: test
+- labs/mod-5-1/m2_db.py :: Menjalankan PostgreSQL terpisah untuk misi 2 :: config
 - labs/mod-5-1/fetch_data.py :: Membuat data penjualan tiga hari untuk 500 toko dan memeriksa hash-nya :: config
-- labs/mod-5-1/requirements.txt :: DuckDB :: config
+- labs/mod-5-1/requirements.txt :: DuckDB, dan PostgreSQL untuk misi 2 :: config
 
 ### @deliverables
 - `python3 labs/mod-5-1/check.py ~/bigco --mission all` lulus di komputer Anda sendiri
 - Anda bisa menjelaskan mengapa dev dan prod menjalankan kode yang sama, dan di mana perbedaannya disimpan
 - Anda bisa menjelaskan apa saja yang dicakup sidik jari, dan mengapa perubahan config juga harus menutup gerbang
+- Untuk setiap grup dari empat grup itu, Anda bisa menyebutkan apa yang bisa dilihat, apa yang tidak, dan baris `grants.sql` mana yang menentukannya
 
 ### @verify
 ```bash
@@ -263,8 +393,26 @@ Orang akan selalu berbuat salah, jadi beri kesalahan itu tempat yang tidak berba
 
 > Gerbang ini menghentikan kesalahan, bukan kecurangan. Perusahaan sungguhan juga mencabut akses tulis ke produksi dari login pribadi, dan itu urusan kontrol akses.
 
+### Anda mengaktifkan row-level security dan satu dashboard tiba-tiba menampilkan 0 penjualan. Apa kemungkinan penyebabnya?
+- [ ] Policy itu menghapus baris lama, sehingga tabelnya harus dimuat ulang dari sumber data
+- [x] Grup milik dashboard itu tidak punya policy, jadi jawabannya kosong dan bukan error
+- [ ] Row-level security membuat query begitu lambat sampai dashboard berhenti menunggu
+- [ ] Dashboard itu kehilangan hak atas schema, dan error-nya disembunyikan dari pengguna
+
+> Dengan row-level security aktif, baris tersembunyi kecuali ada policy yang menampilkannya. `SELECT` atau `USAGE` yang kurang menghasilkan error. Policy yang kurang menghasilkan keheningan.
+
+### Mengapa hak diberikan kepada grup dan bukan langsung kepada orang?
+- [ ] PostgreSQL tidak mengizinkan GRANT kepada sebuah login, jadi memang tidak ada cara lain
+- [ ] Grup lebih cepat, karena database hanya perlu memeriksa satu hak untuk setiap query
+- [x] Saat orang masuk atau pindah kerja, cukup satu keanggotaan berubah, tanpa hak tersisa
+- [ ] Anggota sebuah grup bisa saling melihat query, sehingga pemeriksaan tahunan lebih mudah
+
+> Hak yang diberikan kepada seseorang "untuk satu sore saja" mudah terlupa. Di misi ini ada satu yang umurnya sudah dua tahun.
+
 ## @resources
 - [The Twelve-Factor App: Config](https://12factor.net/config)
 - [GitHub Docs: Mengelola environment untuk deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+- [Dokumentasi PostgreSQL: Hak akses](https://www.postgresql.org/docs/16/ddl-priv.html)
+- [Dokumentasi PostgreSQL: Row Security Policies](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)
 - [Dokumentasi DuckDB: Transaksi](https://duckdb.org/docs/stable/sql/statements/transactions)
 - [Dokumentasi Python: hashlib](https://docs.python.org/3/library/hashlib.html)
