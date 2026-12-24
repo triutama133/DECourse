@@ -1039,7 +1039,7 @@ Microsoft asks for at least 2 GB of RAM, and the password must have at least eig
 
 **Collation: the difference that changes numbers silently.** A **collation** decides how text compares. SQL Server's default (`SQL_Latin1_General_CP1_CI_AS`, measured) is **case-insensitive** (`CI`) and accent-sensitive (`AS`), so `status <> 'cancelled'` also excludes `CANCELLED` and `Cancelled`. DuckDB, PostgreSQL, Spark and Snowflake compare case-sensitively by default, so the same `WHERE` keeps those rows. On the course data the same query gives Rp 100,360,000 in SQL Server and Rp 101,925,000 in DuckDB for 10 to 12 January. When you move a SQL Server job to a lakehouse, normalise text (`lower(trim(status))`) before you compare, or the migrated numbers will not match and nobody will know why.
 
-**Stored procedures.** A procedure is named T-SQL with parameters, stored in the database and run with `EXEC`. Legacy pipelines are often a chain of them, scheduled by SQL Server Agent, SSIS or Data Factory (Lesson 10 of Module 2.6). A safe loading procedure looks like this:
+**Stored procedures.** A procedure is named T-SQL with parameters, stored in the database and run with `EXEC`. Legacy pipelines are often a chain of them, scheduled by SQL Server Agent, SSIS or Data Factory (Lesson 11 of Module 2.6). A safe loading procedure looks like this:
 
 ```sql
 CREATE OR ALTER PROCEDURE dbo.usp_load_daily_revenue @day DATE

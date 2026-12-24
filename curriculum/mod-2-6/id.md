@@ -555,7 +555,7 @@ Harga di atas adalah harga daftar Google untuk AS di halaman harganya pada Novem
 ### 5. Panduan Praktik Langsung: Google BigQuery Free Sandbox & Guardrail Snowflake
 Ketika Anda siap mencoba pola-pola ini di cloud warehouse sungguhan tanpa biaya, gunakan **sandbox Google BigQuery**: tanpa kartu pembayaran.
 
-> **Status:** langkah sandbox mengikuti dokumentasi Google per November 2026 (halaman sandbox diperbarui 2026-11-10, halaman instalasi 2026-11-17, halaman kuota 2026-11-20), tetapi kursus belum menjalankannya pada akun sungguhan, jadi panduan di bawah tidak menyebut angka BigQuery hasil ukur. Jika ada langkah yang tidak sesuai dengan yang Anda lihat, laporkan (tautannya ada di halaman **Mulai di sini**).
+> **Status:** diukur di proyek BigQuery gratis sungguhan pada 24 Desember 2026. Bagian Snowflake (4) tidak dijalankan.
 
 Batasan sandbox, menurut halaman sandbox Google:
 
@@ -591,7 +591,7 @@ bq query --use_legacy_sql=false --dry_run \
   'SELECT * FROM `bigquery-public-data.usa_names.usa_1910_current`'
 ```
 
-- **Mengapa angkanya berbeda:** `usa_1910_current` memiliki 5 kolom (`state`, `gender`, `year`, `name`, `number`). BigQuery menyimpan setiap kolom secara terpisah dan hanya menagih kolom yang dibaca query (materi 2), jadi query satu kolom melaporkan byte yang jauh lebih sedikit daripada `SELECT *`. Tebak rasionya, lalu catat kedua angkanya: kursus akan menambahkan nilai terukur di sini setelah dijalankan pada akun sungguhan.
+- **Mengapa angkanya berbeda:** `usa_1910_current` memiliki 5 kolom (`state`, `gender`, `year`, `name`, `number`). BigQuery menyimpan setiap kolom secara terpisah dan hanya menagih kolom yang dibaca query (materi 2), jadi query satu kolom melaporkan byte yang jauh lebih sedikit daripada `SELECT *`. Tebak dulu rasionya. Hasil ukur: `49709218` byte untuk `name` dan `194873810` untuk `SELECT *`, hampir 4 kali lebih banyak.
 
 **3. Pasang Guardrail Batas Byte & Audit `INFORMATION_SCHEMA.JOBS_BY_USER`.**
 
@@ -626,7 +626,99 @@ CREATE OR REPLACE WAREHOUSE kopiku_etl_wh
 
 > 🛠 **Coba sendiri (15 menit, terminal, opsional jika Anda memasang `bq`).** Jalankan kedua perintah `--dry_run` di atas pada `usa_1910_current`, lalu jalankan query `WHERE state = "CA"` dua kali berturut-turut dan periksa `INFORMATION_SCHEMA.JOBS_BY_USER`.
 >
-> **Seharusnya Anda melihat:** setiap dry run mencetak byte yang akan diproses, dan `SELECT *` beberapa kali lipat query satu kolom. Eksekusi sungguhan pertama query `CA` menunjukkan `cache_hit = false`; eksekusi kedua yang identik dijawab dari result cache, dengan `cache_hit = true` dan `total_bytes_billed = 0` (`ResultCache` dari materi 4, di warehouse sungguhan). Catat jumlah byte dan waktu Anda; belum ada nilai terukur yang dicantumkan di sini.
+> **Seharusnya Anda melihat:** setiap dry run mencetak byte yang akan diproses, dan `SELECT *` beberapa kali lipat query satu kolom. Eksekusi sungguhan pertama query `CA` menunjukkan `cache_hit = false`; eksekusi kedua yang identik dijawab dari result cache, dengan `cache_hit = true` dan `total_bytes_billed = 0` (`ResultCache` dari materi 4, di warehouse sungguhan). Hasil ukur: eksekusi pertama memproses 125.447.266 byte dan menagih 125.829.120 (Google membulatkan ke atas ke megabyte utuh); yang kedua menagih `0`. Turunkan batasnya ke `20000000` dan BigQuery menolak menjalankannya: `Query exceeded limit for bytes billed`.
+
+## @lesson Cloud sungguhan pertama Anda: muat KopiKu ke BigQuery, gratis {optional}
+> **Singkatnya:** Anda membuat proyek BigQuery gratis, memuat pesanan KopiKu yang sudah Anda kenal, membersihkannya dengan SQL, lalu memeriksa bahwa cloud memberi angka yang sama dengan laptop Anda di Lab 0.2. Sekitar 60 sampai 90 menit, tanpa kartu pembayaran.
+
+> **Status:** diukur di proyek BigQuery gratis sungguhan pada 24 Desember 2026. Setiap perintah dan angka di bawah berasal dari percobaan itu.
+
+**Biayanya:** nol. Di **sandbox** tidak ada kartu di akun Anda, jadi Google tidak bisa menagih. Kalau sebuah halaman menawarkan free trial atau meminta kartu, lewati saja.
+
+### Langkah 1: buat proyek dan sambungkan terminal Anda
+
+1. Buka `https://console.cloud.google.com/bigquery` dan masuk dengan akun Google.
+2. Klik nama proyek di bagian atas, lalu **New project**. Beri nama `kopiku-sandbox`. Google menambahkan angka untuk membuat **project ID**, misalnya `kopiku-sandbox-471203`. Salin ID-nya.
+3. Pasang Google Cloud CLI (bagian 5 di materi sebelumnya berisi empat baris untuk Ubuntu dan WSL2; di macOS pakai installer dari Google). Di dalamnya ada `bq`, perintah untuk BigQuery.
+4. Masuk dan pilih proyek Anda. Jendela browser akan terbuka; kalau tidak, salin alamat yang dicetaknya ke browser:
+
+```bash
+gcloud auth login
+gcloud config set project YOUR-PROJECT-ID
+```
+
+### Langkah 2: muat file mentah
+
+**Dataset** adalah folder untuk tabel. Buat satu, lalu unggah filenya. Semua kolom sengaja dimuat sebagai teks: simpan mentah dulu, bersihkan kemudian (Modul 1.6).
+
+```bash
+cd ~/projects/DECourse
+bq mk --dataset --location=US kopiku
+bq load --replace --source_format=CSV --skip_leading_rows=1 kopiku.orders_raw data/orders.csv \
+  order_id:STRING,customer_id:STRING,order_ts:STRING,status:STRING,payment_method:STRING,total_idr:STRING
+bq head -n 3 kopiku.orders_raw
+```
+
+Anda seharusnya melihat tiga pesanan. `Dataset ... already exists` hanya berarti baris itu sudah pernah Anda jalankan.
+
+### Jebakannya: data yang menghapus dirinya sendiri
+
+Sandbox menghapus setiap partisi **60 hari setelah tanggal partisi itu sendiri**, bukan setelah hari Anda memuatnya. (Kami sudah mencobanya: baris bertanggal 10 Januari 2026 hilang pada detik yang sama saat disimpan, dan perintahnya melaporkan sukses.) Pesanan KopiKu berasal dari Januari 2026. Kalau dipecah menurut tanggal itu, BigQuery membuangnya tanpa error: tabelnya ada, tetapi kosong. Karena itu SQL di lab ini memajukan semua tanggal, sehingga hari terakhir menjadi kemarin, dan menyimpan tanggal aslinya di `original_date`. Data yang hilang karena sebuah aturan disebut **retention policy**, dan perusahaan sungguhan memakainya dengan sengaja.
+
+:::ask Anda memuat data tahun lalu ke tabel yang dipecah per hari, di sandbox BigQuery. Pemuatannya berhasil. Apa yang Anda temukan beberapa saat kemudian?
+@options
+semua baris, karena 60 hari dihitung sejak hari pemuatan
+* tabel kosong: partisi itu sudah lebih tua dari 60 hari
+pesan error yang mengatakan tanggalnya terlalu lama
+@why
+Hitungan sebuah partisi dimulai dari tanggal partisi itu sendiri. Partisi tahun lalu sudah melewati 60 harinya begitu tiba, jadi BigQuery menghapusnya, dan tidak ada error yang memberi tahu Anda.
+:::
+
+### Langkah 3: bersihkan pesanan di dalam warehouse
+
+Buka `labs/mod-2-6/cloud/1_orders.sql` di editor Anda. File itu sudah bisa berjalan, tetapi masih ada empat TODO. Tulis sendiri, lalu jalankan:
+
+```bash
+bq query --use_legacy_sql=false < labs/mod-2-6/cloud/1_orders.sql
+python3 labs/mod-2-6/cloud/check.py
+```
+
+Jalankan pemeriksa setelah tiap TODO. `FAIL` pertamanya memberi tahu mana yang dikerjakan berikutnya.
+
+### Langkah 4: buat tabel yang akan dibaca dashboard
+
+Buka `labs/mod-2-6/cloud/2_daily_revenue.sql`, isi TODO 5, lalu jalankan dengan cara yang sama:
+
+```bash
+bq query --use_legacy_sql=false < labs/mod-2-6/cloud/2_daily_revenue.sql
+```
+
+### Langkah 5: lihat partisi menghemat uang
+
+`--dry_run` memberi tahu berapa yang akan dibaca sebuah query, tanpa menjalankannya. Bandingkan seluruh tabel dengan satu hari:
+
+```bash
+bq query --use_legacy_sql=false --dry_run 'SELECT SUM(total_idr) FROM kopiku.orders'
+bq query --use_legacy_sql=false --dry_run \
+  'SELECT SUM(total_idr) FROM kopiku.orders WHERE order_date = DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY)'
+```
+
+Anda seharusnya melihat `28656 bytes` dan `1904 bytes`: 15 kali lebih sedikit. BigQuery membuka satu hari, bukan tiga puluh, tetapi kini ia membaca dua kolom (total dan tanggal), bukan satu, jadi penghematannya 15 kali dan bukan 30. Pada tabel sekecil ini tagihannya akan sama (Google menagih minimal 10 MB per query), tetapi pada tabel 3 TB itulah beda antara 3 TB dan 0,2 TB, setiap kali.
+
+> 🛠 **Coba sendiri (60 sampai 90 menit, terminal, butuh akun Google gratis).** Kerjakan langkah 1 sampai 5 di atas. Sebelum menjalankan pemeriksa untuk terakhir kali, tulis pendapatan 1 Januari 2026 yang Anda dapat di Lab 0.2.
+>
+> **Seharusnya Anda melihat:** `9 passed, 0 failed`, dengan 3.582 pesanan bersih, 30 hari, Rp 36.725.000 pada 1 Januari, dan total Rp 1.032.455.000: angka yang sama dengan di laptop Anda. Baris terakhirnya adalah **receipt** (tanda terima) untuk ditempel di catatan atau README portofolio Anda. Tidak ada kode bukti aplikasi untuk ini, karena tidak semua orang bisa memakai akun Google.
+
+### Langkah 6: bersihkan
+
+Hapus tabelnya setelah selesai, dan keluar kalau komputernya dipakai bersama:
+
+```bash
+bq rm -r -f --dataset kopiku
+gcloud auth revoke
+```
+
+**Yang kini bisa Anda katakan di wawancara:** "Saya memuat file CSV mentah ke BigQuery, membersihkannya dengan SQL menjadi tabel berpartisi, mencocokkan totalnya dengan perhitungan lain, dan memakai dry run untuk menunjukkan bahwa partisi memangkas byte yang dibaca sekitar 15 kali." Setiap katanya benar, karena Anda sendiri yang mengerjakannya.
 
 ## @lesson Konektor Python ke warehouse, hierarki peran RBAC, mart rollup BI, serta tabel eksternal vs. native {optional}
 

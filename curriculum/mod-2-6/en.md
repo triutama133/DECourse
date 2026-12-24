@@ -555,7 +555,7 @@ Prices are Google's US list prices on its pricing page in November 2026 (Standar
 ### 5. Hands-On Walkthrough: Google BigQuery Free Sandbox & Snowflake Guardrails
 When you are ready to try these patterns on a live cloud warehouse without spending money, use the **Google BigQuery sandbox**: no payment card needed.
 
-> **Status:** the sandbox steps follow Google's documentation as of November 2026 (sandbox page updated 2026-11-10, install page 2026-11-17, quotas page 2026-11-20), but the course has not yet run them on a real account, so the walkthrough below states no measured BigQuery numbers. If a step does not match what you see, report it (the link is on the **Start here** page).
+> **Status:** measured on a real free BigQuery project on 24 December 2026. The Snowflake part (4) was not run.
 
 The sandbox limits, from Google's sandbox page:
 
@@ -591,7 +591,7 @@ bq query --use_legacy_sql=false --dry_run \
   'SELECT * FROM `bigquery-public-data.usa_names.usa_1910_current`'
 ```
 
-- **Why they differ:** `usa_1910_current` has 5 columns (`state`, `gender`, `year`, `name`, `number`). BigQuery stores each column separately and bills only the columns a query reads (lesson 2), so the one-column query reports far fewer bytes than `SELECT *`. Predict the ratio, then write both numbers down: the course will add measured values here once they have been run on a real account.
+- **Why they differ:** `usa_1910_current` has 5 columns (`state`, `gender`, `year`, `name`, `number`). BigQuery stores each column separately and bills only the columns a query reads (lesson 2), so the one-column query reports far fewer bytes than `SELECT *`. Predict the ratio first. Measured: `49709218` bytes for `name` and `194873810` for `SELECT *`, almost 4 times more.
 
 **3. Enforce Hard Scan Guardrails & Audit `INFORMATION_SCHEMA.JOBS_BY_USER`.**
 
@@ -626,7 +626,99 @@ CREATE OR REPLACE WAREHOUSE kopiku_etl_wh
 
 > 🛠 **Try it (15 min, terminal, optional if you installed `bq`).** Run the two `--dry_run` commands above on `usa_1910_current`, then run the `WHERE state = "CA"` query twice in a row and inspect `INFORMATION_SCHEMA.JOBS_BY_USER`.
 >
-> **You should see:** each dry run prints the bytes it would process, and `SELECT *` is several times the one-column query. The first real run of the `CA` query shows `cache_hit = false`; the identical second run is answered from the result cache, with `cache_hit = true` and `total_bytes_billed = 0` (lesson 4's `ResultCache`, on a real warehouse). Write down your byte counts and timings; no measured values are given here yet.
+> **You should see:** each dry run prints the bytes it would process, and `SELECT *` is several times the one-column query. The first real run of the `CA` query shows `cache_hit = false`; the identical second run is answered from the result cache, with `cache_hit = true` and `total_bytes_billed = 0` (lesson 4's `ResultCache`, on a real warehouse). Measured: the first run processed 125,447,266 bytes and billed 125,829,120 (Google rounds up to whole megabytes); the second billed `0`. Lower the limit to `20000000` and BigQuery refuses to run it: `Query exceeded limit for bytes billed`.
+
+## @lesson Your first real cloud: load KopiKu into BigQuery, free {optional}
+> **In short:** You create a free BigQuery project, load the KopiKu orders you already know, clean them with SQL, and check that the cloud gives the same numbers as your laptop did in Lab 0.2. About 60 to 90 minutes, no payment card.
+
+> **Status:** measured on a real free BigQuery project on 24 December 2026. Every command and number below comes from that run.
+
+**What it costs:** nothing. In the **sandbox** there is no card on the account, so Google cannot charge you. If a page offers a free trial or asks for a card, skip it.
+
+### Step 1: create the project and connect your terminal
+
+1. Open `https://console.cloud.google.com/bigquery` and sign in with a Google account.
+2. Click the project name at the top, then **New project**. Name it `kopiku-sandbox`. Google adds numbers to make the **project ID**, for example `kopiku-sandbox-471203`. Copy the ID.
+3. Install the Google Cloud CLI (part 5 of the previous lesson has the four Ubuntu and WSL2 lines; on macOS use Google's installer). It includes `bq`, the BigQuery command.
+4. Sign in and choose your project. A browser window opens; if not, copy the address it prints into your browser:
+
+```bash
+gcloud auth login
+gcloud config set project YOUR-PROJECT-ID
+```
+
+### Step 2: load the raw file
+
+A **dataset** is a folder for tables. Make one, then upload the file. Every column is loaded as text on purpose: raw first, clean later (Module 1.6).
+
+```bash
+cd ~/projects/DECourse
+bq mk --dataset --location=US kopiku
+bq load --replace --source_format=CSV --skip_leading_rows=1 kopiku.orders_raw data/orders.csv \
+  order_id:STRING,customer_id:STRING,order_ts:STRING,status:STRING,payment_method:STRING,total_idr:STRING
+bq head -n 3 kopiku.orders_raw
+```
+
+You should see three orders. `Dataset ... already exists` only means you ran that line before.
+
+### The trap: data that deletes itself
+
+The sandbox deletes every partition **60 days after the partition's own date**, not after the day you loaded it. (We tried it: a row dated 10 January 2026 was gone in the same second it was saved, and the command reported success.) KopiKu's orders are from January 2026. Split them by that date and BigQuery removes them, with no error: the table exists and is empty. That is why the lab's SQL moves all dates forward, so that the last day becomes yesterday, and keeps the real date in `original_date`. Data that disappears by a rule is called a **retention policy**, and real companies use it on purpose.
+
+:::ask You load data from last year into a table split by day, in the BigQuery sandbox. The load succeeds. What do you find a little later?
+@options
+all rows, because the 60 days start on the day you load
+* an empty table: those partitions were already older than 60 days
+an error message that says the dates are too old
+@why
+The clock of a partition starts at the partition's own date. Last year's partitions are past their 60 days the moment they arrive, so BigQuery deletes them, and no error tells you.
+:::
+
+### Step 3: clean the orders in the warehouse
+
+Open `labs/mod-2-6/cloud/1_orders.sql` in your editor. It runs as it is, but four TODOs are missing. Write them yourself, then run:
+
+```bash
+bq query --use_legacy_sql=false < labs/mod-2-6/cloud/1_orders.sql
+python3 labs/mod-2-6/cloud/check.py
+```
+
+Run the checker after each TODO. Its first `FAIL` tells you which one to do next.
+
+### Step 4: build the table a dashboard would read
+
+Open `labs/mod-2-6/cloud/2_daily_revenue.sql`, fill in TODO 5, and run it the same way:
+
+```bash
+bq query --use_legacy_sql=false < labs/mod-2-6/cloud/2_daily_revenue.sql
+```
+
+### Step 5: see partitioning save money
+
+`--dry_run` tells you what a query would read, without running it. Compare the whole table with one day:
+
+```bash
+bq query --use_legacy_sql=false --dry_run 'SELECT SUM(total_idr) FROM kopiku.orders'
+bq query --use_legacy_sql=false --dry_run \
+  'SELECT SUM(total_idr) FROM kopiku.orders WHERE order_date = DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY)'
+```
+
+You should see `28656 bytes` and `1904 bytes`: 15 times less. BigQuery opens one day instead of thirty, but it now reads two columns (the total and the date) instead of one, so the saving is 15 times and not 30. On a table this small the bill would be the same (Google charges at least 10 MB per query), but on a 3 TB table it is the difference between 3 TB and 0.2 TB, every time.
+
+> 🛠 **Try it (60 to 90 min, terminal, needs a free Google account).** Do steps 1 to 5 above. Before you run the checker for the last time, write down the revenue of 1 January 2026 that you got in Lab 0.2.
+>
+> **You should see:** `9 passed, 0 failed`, with 3,582 clean orders, 30 days, Rp 36,725,000 on 1 January and Rp 1,032,455,000 in total: the same numbers as on your laptop. The last line is a **receipt** to paste into your notes or your portfolio README. There is no app proof code for it, because not everybody can use a Google account.
+
+### Step 6: clean up
+
+Delete the tables when you are done, and sign out if the computer is shared:
+
+```bash
+bq rm -r -f --dataset kopiku
+gcloud auth revoke
+```
+
+**What you can now say in an interview:** "I loaded raw CSV files into BigQuery, cleaned them with SQL into a partitioned table, reconciled the totals with an independent calculation, and used dry runs to show that partitioning cut the bytes read by about 15 times." Every word of it is true, because you did it.
 
 ## @lesson Python-to-warehouse connectors, RBAC role hierarchies, BI rollup marts, and external vs. native tables {optional}
 
