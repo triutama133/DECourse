@@ -2847,69 +2847,60 @@ class DataForgeApp {
   }
 
   getAnimsForLesson(modId, lessonIdx) {
-    const list = (window.LESSON_ANIMATIONS && Array.isArray(window.LESSON_ANIMATIONS)) ? window.LESSON_ANIMATIONS : [];
-    return list.filter((a) => (a.placements || []).some((p) => p.modId === modId && p.lessonIdx === lessonIdx));
+    return window.LessonScenes ? window.LessonScenes.SCENES.filter((a) => a.placements.some((p) => p.modId === modId && p.lessonIdx === lessonIdx)) : [];
   }
 
   ensureAnimState(anim) {
-    if (!this.animState[anim.id]) {
-      this.animState[anim.id] = {
-        step: 0,
-        mode: (anim.modes && anim.modes[0] && anim.modes[0].id) || "default",
-        playing: false
-      };
-    }
+    if (!this.animState[anim.id]) this.animState[anim.id] = { step: 0, mode: anim.modes[0].id, playing: false, run: 0 };
     return this.animState[anim.id];
   }
 
-  renderLessonAnimationInner(anim) {
-    const st = this.ensureAnimState(anim);
-    const total = anim.frames.length;
-    const frame = anim.frames[st.step] || anim.frames[0];
-    const svgHtml = anim.renderSvg(st.step, st.mode, (idTxt, enTxt) => this.l(idTxt, enTxt));
-    return `
-      <div class="anim-head">
-        <div class="anim-title">🎬 ${this.esc(this.t(anim.title))}</div>
-        <div class="segmented">
-          ${(anim.modes || []).map((m) => `
-            <button class="${st.mode === m.id ? "active" : ""}" onclick="app.setAnimMode('${anim.id}','${m.id}')">${this.esc(this.t(m.label))}</button>`).join("")}
-        </div>
-      </div>
-      ${svgHtml}
-      <div class="anim-narrative" aria-live="polite">
-        <strong>${this.esc(this.t(frame.title))} (${st.step + 1}/${total})</strong>
-        <span>${this.esc(this.t(frame.desc))}</span>
-      </div>
-      <div class="anim-controls">
+  animSteps(anim, mode) {
+    return anim.build((id, en) => this.l(id, en), mode);
+  }
+
+  // the picture stays on the page while you click (so things can move); only these parts are written again
+  animParts(anim) {
+    const st = this.ensureAnimState(anim), steps = this.animSteps(anim, st.mode), s = steps[st.step];
+    return {
+      modes: anim.modes.map((m) => `<button class="${st.mode === m.id ? "active" : ""}" aria-pressed="${st.mode === m.id}" onclick="app.setAnimMode('${anim.id}','${m.id}')">${this.esc(this.t(m.label))}</button>`).join(""),
+      narrative: `<strong>${st.step + 1}/${steps.length} · ${this.esc(s.t)}</strong><span>${this.esc(s.d)}</span>`,
+      controls: `
         <div class="row" style="gap:6px">
-          <button class="btn btn-sm ${st.playing ? "btn-done" : "btn-primary"}" onclick="app.togglePlayAnim('${anim.id}')">
-            ${st.playing ? "⏸ " + this.l("Jeda", "Pause") : "▶ " + this.l("Putar Otomatis", "Play Steps")}
-          </button>
-          <button class="btn btn-sm btn-quiet" onclick="app.stepAnim('${anim.id}', -1)" title="${this.l("Langkah sebelumnya", "Previous step")}">⏮ ${this.l("Mundur", "Prev")}</button>
-          <button class="btn btn-sm btn-quiet" onclick="app.stepAnim('${anim.id}', 1)" title="${this.l("Langkah berikutnya", "Next step")}">${this.l("Maju", "Next")} ⏭</button>
+          <button class="btn btn-sm ${st.playing ? "btn-done" : "btn-primary"}" onclick="app.togglePlayAnim('${anim.id}')">${st.playing ? "⏸ " + this.l("Jeda", "Pause") : "▶ " + this.l("Putar", "Play")}</button>
+          <button class="btn btn-sm btn-quiet" ${st.step === 0 ? "disabled" : ""} onclick="app.stepAnim('${anim.id}', -1)">⏮ ${this.l("Mundur", "Back")}</button>
+          <button class="btn btn-sm btn-quiet" ${st.step === steps.length - 1 ? "disabled" : ""} onclick="app.stepAnim('${anim.id}', 1)">${this.l("Maju", "Next")} ⏭</button>
         </div>
-        <div class="anim-step-dots" role="tablist" aria-label="${this.l("Pilih langkah animasi", "Select animation step")}">
-          ${anim.frames.map((f, idx) => `
-            <button role="tab" aria-selected="${st.step === idx}" class="anim-step-dot ${st.step === idx ? "active" : ""}" onclick="app.jumpAnimStep('${anim.id}', ${idx})" title="${this.esc(this.t(f.title))}">${idx + 1}</button>`).join("")}
-        </div>
-      </div>`;
+        <div class="anim-step-dots" role="group" aria-label="${this.l("Pilih langkah animasi", "Choose a step of the animation")}">
+          ${steps.map((f, idx) => `<button aria-pressed="${st.step === idx}" class="anim-step-dot ${st.step === idx ? "active" : ""}" onclick="app.jumpAnimStep('${anim.id}', ${idx})" title="${this.esc(f.t)}">${idx + 1}</button>`).join("")}
+        </div>`
+    };
   }
 
   renderLessonAnimation(anim) {
-    return `<div class="lesson-anim-card" id="anim-box-${anim.id}">${this.renderLessonAnimationInner(anim)}</div>`;
+    const st = this.ensureAnimState(anim), p = this.animParts(anim);
+    window.LessonScenes.preload();
+    return `<div class="lesson-anim-card" id="anim-box-${anim.id}">
+      <div class="anim-head">
+        <div class="anim-title">🎬 ${this.esc(this.t(anim.title))}</div>
+        <div class="segmented" data-part="modes">${p.modes}</div>
+      </div>
+      ${window.LessonScenes.still(this.animSteps(anim, st.mode)[st.step])}
+      <div class="anim-narrative" data-part="narrative" aria-live="polite">${p.narrative}</div>
+      <div class="anim-controls" data-part="controls">${p.controls}</div>
+    </div>`;
   }
 
-  updateAnimDom(animId) {
-    const list = (window.LESSON_ANIMATIONS && Array.isArray(window.LESSON_ANIMATIONS)) ? window.LESSON_ANIMATIONS : [];
-    const anim = list.find((a) => a.id === animId);
-    if (!anim) return;
-    const box = document.getElementById(`anim-box-${animId}`);
-    if (box) {
-      box.innerHTML = this.renderLessonAnimationInner(anim);
-      this.choreographLessonAnim(box);
-    } else {
-      this.renderView();
-    }
+  // Show the current step. jump: go straight to its last picture (backwards, or a click on a number).
+  // Returns the time the movement takes in ms, or -1 when the animation is not on the page any more.
+  updateAnimDom(animId, jump) {
+    const anim = window.LessonScenes.find(animId), box = document.getElementById(`anim-box-${animId}`);
+    if (!anim || !box) return -1;
+    const st = this.ensureAnimState(anim), p = this.animParts(anim), run = ++st.run;
+    const had = document.activeElement && box.contains(document.activeElement) ? [...box.querySelectorAll("button")].indexOf(document.activeElement) : -1;
+    for (const k of Object.keys(p)) box.querySelector(`[data-part="${k}"]`).innerHTML = p[k];
+    if (had >= 0) { const b = box.querySelectorAll("button")[had]; if (b) b.focus({ preventScroll: true }); }
+    return window.LessonScenes.play(box.querySelector(".ls-stage"), this.animSteps(anim, st.mode)[st.step], jump, () => st.run === run);
   }
 
   // window.anime and window.Motion come from vendor/motion-anime.js, a small in-house helper with
@@ -2933,7 +2924,7 @@ class DataForgeApp {
         delay: window.anime.stagger(35),
         duration: 420
       }, "-=220").add({
-        targets: "svg .anim-pulse, svg circle",
+        targets: "svg circle",
         scope: box,
         scale: [0.85, 1],
         opacity: [0.3, 1],
@@ -2942,8 +2933,6 @@ class DataForgeApp {
       }, "-=260");
     }
     if (window.Motion && typeof window.Motion.animate === "function") {
-      window.Motion.animate(".anim-narrative", { opacity: [0.45, 1], y: [4, 0] }, { scope: box, type: "spring", stiffness: 300, damping: 26 });
-      window.Motion.animate(".anim-step-dot.active", { scale: [0.86, 1] }, { scope: box, type: "spring", stiffness: 360, damping: 18 });
     }
   }
 
@@ -2965,7 +2954,7 @@ class DataForgeApp {
     // 2. Anime.js (https://animejs.com/) — SVG diagrams, progress rings and market bars
     if (window.anime && typeof window.anime.timeline === "function") {
       if (container.querySelectorAll) {
-        const allDiagrams = container.querySelectorAll(".lesson-anim-card, .diagram");
+        const allDiagrams = container.querySelectorAll(".diagram");
         if (allDiagrams && allDiagrams.forEach) {
           allDiagrams.forEach((box) => this.choreographLessonAnim(box));
         }
@@ -2988,58 +2977,59 @@ class DataForgeApp {
     }
   }
 
-  stepAnim(animId, delta) {
-    const list = (window.LESSON_ANIMATIONS && Array.isArray(window.LESSON_ANIMATIONS)) ? window.LESSON_ANIMATIONS : [];
-    const anim = list.find((a) => a.id === animId);
+  // a click on any button stops the automatic play
+  animGo(animId, change, jump) {
+    const anim = window.LessonScenes.find(animId);
     if (!anim) return;
     const st = this.ensureAnimState(anim);
-    st.step = (st.step + delta + anim.frames.length) % anim.frames.length;
-    this.updateAnimDom(animId);
+    this.pauseAnim(animId);
+    change(st);
+    st.step = Math.max(0, Math.min(this.animSteps(anim, st.mode).length - 1, st.step));
+    this.updateAnimDom(animId, jump);
+  }
+
+  pauseAnim(animId) {
+    clearTimeout(this._animTimers[animId]);
+    delete this._animTimers[animId];
+    if (this.animState[animId]) this.animState[animId].playing = false;
+  }
+
+  stepAnim(animId, delta) {
+    this.animGo(animId, (st) => { st.step += delta; }, delta < 0);
   }
 
   jumpAnimStep(animId, idx) {
-    const list = (window.LESSON_ANIMATIONS && Array.isArray(window.LESSON_ANIMATIONS)) ? window.LESSON_ANIMATIONS : [];
-    const anim = list.find((a) => a.id === animId);
-    if (!anim) return;
-    const st = this.ensureAnimState(anim);
-    st.step = Math.max(0, Math.min(anim.frames.length - 1, idx));
-    this.updateAnimDom(animId);
+    this.animGo(animId, (st) => { st.step = idx; }, true);
   }
 
   setAnimMode(animId, modeId) {
-    const list = (window.LESSON_ANIMATIONS && Array.isArray(window.LESSON_ANIMATIONS)) ? window.LESSON_ANIMATIONS : [];
-    const anim = list.find((a) => a.id === animId);
-    if (!anim) return;
-    const st = this.ensureAnimState(anim);
-    st.mode = modeId;
-    this.updateAnimDom(animId);
+    this.animGo(animId, (st) => { st.mode = modeId; }, true);
   }
 
   togglePlayAnim(animId) {
-    const list = (window.LESSON_ANIMATIONS && Array.isArray(window.LESSON_ANIMATIONS)) ? window.LESSON_ANIMATIONS : [];
-    const anim = list.find((a) => a.id === animId);
+    const anim = window.LessonScenes.find(animId);
     if (!anim) return;
     const st = this.ensureAnimState(anim);
     if (st.playing) {
-      st.playing = false;
-      clearInterval(this._animTimers[animId]);
-      delete this._animTimers[animId];
-      this.updateAnimDom(animId);
+      this.pauseAnim(animId);
+      this.updateAnimDom(animId, true);
       return;
     }
+    const last = this.animSteps(anim, st.mode).length - 1;
+    if (st.step === last) st.step = 0;
     st.playing = true;
-    this.updateAnimDom(animId);
-    this._animTimers[animId] = setInterval(() => {
-      const box = document.getElementById(`anim-box-${animId}`);
-      if (!box) {
-        clearInterval(this._animTimers[animId]);
-        delete this._animTimers[animId];
-        st.playing = false;
-        return;
-      }
-      st.step = (st.step + 1) % anim.frames.length;
-      this.updateAnimDom(animId);
-    }, 2400);
+    const show = () => {
+      const ms = this.updateAnimDom(animId);
+      if (ms < 0) return this.pauseAnim(animId);
+      // time to watch, then time to read the text
+      const read = 1200 + 45 * this.animSteps(anim, st.mode)[st.step].d.length;
+      this._animTimers[animId] = setTimeout(() => {
+        if (st.step >= last) { this.pauseAnim(animId); this.updateAnimDom(animId, true); return; }
+        st.step += 1;
+        show();
+      }, Math.max(ms, read));
+    };
+    show();
   }
 
   updateSim(key, val) {

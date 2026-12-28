@@ -81,6 +81,9 @@ jobs:
       - name: Verify Job Career, Interview Sim, Live SQL Arena, and app helpers
         run: node scripts/verify_simulators.js
 
+      - name: Verify the moving lesson animations
+        run: node scripts/test_lesson_scenes.js
+
       - name: Check Python and JavaScript hash rules agree
         run: |
           python3 scripts/prove.py --hashes > /tmp/py_hashes.json
