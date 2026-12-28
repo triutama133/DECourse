@@ -443,15 +443,56 @@ label hilang, jadi baris itu harus dibuang
 Fitur hanya boleh memakai apa yang diketahui pada saat prediksi. Model akan tampak bagus saat pelatihan dan gagal di produksi, tempat pesanan masa depan itu belum ada.
 :::
 
-## @lesson Feature store penyimpanan ganda (pola Feast), ML di dalam warehouse (BigQuery ML), dan verifikasi ASOF point-in-time {optional}
+## @lesson Satu feature di dua tempat, dan model yang dilatih dengan SQL {optional}
+Model untuk mendeteksi penipuan butuh angka yang sama pada dua saat: ribuan kali saat latihan, dan sekali, sangat cepat, saat pelanggan membayar. Materi ini menunjukkan bagaimana data engineer melayani keduanya, dan bagaimana melatih model sederhana tanpa keluar dari warehouse. Ini materi tambahan: boleh dilewati pada putaran pertama.
 
-Dalam Bab 9 (*Serving Data for Analytics, Machine Learning, and Reverse ETL*) buku *Fundamentals of Data Engineering* serta Modul 3 *DataTalksClub Data Engineering Zoomcamp*, dua pola data ML produksi ini menjembatani data warehouse dengan inferensi waktu-nyata:
+### Mengapa dua tempat?
 
-**1. Arsitektur Feature Store Penyimpanan Ganda (Offline Warehouse + Online Key-Value Store Berlatensi Rendah).**
-Materi 7 sudah memperkenalkan feature store dan training-serving skew yang dicegahnya. Alasan adanya *dua* penyimpanan adalah latensi: job pelatihan membaca jutaan baris historis dan boleh menunggu query warehouse dimulai, sedangkan pemeriksaan fraud saat checkout butuh nilai terbaru untuk **satu** pelanggan dalam beberapa milidetik, yang berupa lookup key-value (`Redis / DynamoDB / Bigtable`), bukan scan warehouse. Feature store (`Feast`, Databricks Feature Engineering) menjalankan satu definisi fitur dan menulisnya dua kali: seluruh riwayat ke **offline store** untuk join latih point-in-time, dan hanya nilai terbaru per entitas ke **online store**. Coba sendiri di bawah membangun kedua tampilan itu dan menemukan baris yang akan bocor lewat join naif.
+| | Offline store | Online store |
+|---|---|---|
+| Dipakai untuk | latihan | keputusan di kasir |
+| Pertanyaan | "Berapa angka ini pada 3 Maret, untuk 5 juta pelanggan?" | "Berapa sekarang, untuk satu pelanggan ini?" |
+| Menyimpan | seluruh riwayat | hanya nilai terbaru |
+| Boleh butuh | beberapa menit | beberapa milidetik |
+| Berada di | warehouse | key-value store seperti Redis atau DynamoDB |
 
-**2. Machine Learning di Dalam Warehouse (`BigQuery ML` / `Snowpark ML`).**
-Ketika kebutuhan prediksi bersifat batch atau near-real-time dan seluruh fitur sudah berada di dalam warehouse, mengekspor data ber-terabyte ke server Python luar justru menambah risiko keamanan dan biaya egress. **BigQuery ML** memungkinkan Anda melatih, mengevaluasi, dan menjalankan prediksi batch untuk model XGBoost, Regresi Logistik, Deret Waktu (`ARIMA_PLUS`), hingga model Vertex AI langsung di dalam SQL standar. (SQL di bawah mengikuti dokumentasi BigQuery ML tetapi tidak dijalankan untuk kursus ini, karena butuh project BigQuery; materi 8 Modul 2.6 menunjukkan cara mendapatkan sandbox gratis.)
+**Feature store** (misalnya Feast) menjalankan **satu** definisi dan menulis hasilnya ke keduanya. Itulah inti gunanya: kalau keduanya dihitung oleh dua program, model belajar dari satu angka dan melihat angka lain (training-serving skew dari Materi 7).
+
+### Kesalahan yang membuat model terlihat terlalu bagus
+
+:::talk Angka dari masa depan
+@teacher Sebuah pembayaran terjadi pada 3 Maret. Untuk latihan kita butuh skor risiko pelanggan itu. Online store kita bilang 90.
+@ask Bolehkah kita menaruh 90 ke baris latihan?
+@choice Ya, itu nilai terbaru dan terbaik | Terbaru justru masalahnya. Mengapa skornya naik ke 90? Mungkin karena kejadian 3 Maret itu. Coba lagi.
+@choice * Tidak, kita butuh skor seperti pada 3 Maret | Ya. Pada hari itu skornya mungkin 20. Model harus belajar dari apa yang diketahui saat itu. Memakai nilai yang lebih baru disebut leakage: hebat saat tes, tidak berguna di kasir.
+@choice Tidak, skor risiko tidak boleh ada di latihan | Boleh, dan berguna. Hanya tanggalnya yang penting. Coba lagi.
+@teacher Pencarian "nilai terakhir pada atau sebelum waktu ini" adalah as-of join yang Anda kenal dari Modul 1.4. Tulis sekali dengan tangan.
+:::
+
+:::drill python Nilai seperti pada saat itu
+Tulis `value_as_of(updates, when)`. `updates` adalah daftar `(time, value)`, dalam urutan **apa pun**. Kembalikan nilai dengan waktu terakhir yang tidak melewati `when`, atau `None` kalau belum ada yang diketahui.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("value_as_of") ## Definisikan value_as_of(updates, when).
+value_as_of([(1, 20), (5, 90)], 3) == 20 ## 90 datang belakangan, jadi tidak boleh.
+value_as_of([(5, 90), (1, 20)], 5) == 90 ## Tepat pada waktu itu sudah diketahui. Urutan daftar tidak penting.
+value_as_of([(5, 90)], 3) is None ## Belum ada yang diketahui.
+value_as_of([], 3) is None ## Tidak ada pembaruan sama sekali.
+@hint
+Simpan pasangan dengan `time <= when`. Kalau ada, ambil yang waktunya terbesar: `max(...)`.
+@solution
+def value_as_of(updates, when):
+    known = [(t, v) for t, v in updates if t <= when]
+    if not known:
+        return None
+    return max(known, key=lambda pair: pair[0])[1]
+:::
+
+### Model di dalam warehouse
+
+Kalau feature-nya sudah ada di warehouse dan hasil sekali sehari sudah cukup, Anda tidak perlu memindahkan apa pun. **BigQuery ML** melatih dan memakai model dengan SQL. (SQL ini mengikuti dokumentasi Google. Kami tidak menjalankannya untuk kursus ini, karena butuh proyek dengan penagihan; Modul 2.6, Materi 8 menunjukkan sandbox gratis.)
 
 ```sql
 -- 1. Latih Model Churn Boosted Tree langsung di BigQuery menggunakan fitur Point-in-Time:
@@ -480,7 +521,9 @@ FROM ML.PREDICT(
 );
 ```
 
-> 🛠 **Coba sendiri (20 menit, Python: Lab Feature Store `ASOF` Point-in-Time & Detektor Kebocoran Label).** Buat file `~/practice/feature_store.py` dan implementasikan fungsi `build_feature_store_views(prediction_requests, feature_updates)`:
+Perhatikan `data_split_method = 'SEQ'`: ia berlatih pada hari-hari lama dan menguji pada yang lebih baru. Pembagian acak akan membuat model kembali mengintip masa depan.
+
+> 🛠 **Coba sendiri (20 menit, Python).** Buat file `~/practice/feature_store.py` dan implementasikan fungsi `build_feature_store_views(prediction_requests, feature_updates)`:
 > - `prediction_requests`: list dict `{"request_id": str, "entity_id": str, "prediction_ts": int}`
 > - `feature_updates`: list dict `{"entity_id": str, "updated_at": int, "risk_score": int, "tx_count_24h": int}`
 > - Kembalikan sebuah dict dengan tiga kunci:
@@ -489,6 +532,15 @@ FROM ML.PREDICT(
 >   3. `"leaked_request_ids"`: list terurut `request_id` di mana join naif terhadap state terbaru `online_store` akan memakai data masa depan (`updated_at > prediction_ts`) yang nilai `risk_score` atau `tx_count_24h`-nya berbeda dari nilai `ASOF` point-in-time yang sebenarnya!
 >
 > **Periksa:** `python3 labs/tryit/check.py 3.5-1 ~/practice`
+
+:::ask Mengapa feature store menulis feature yang sama ke dua tempat?
+@options
+tempat kedua adalah cadangan untuk hari buruk
+satu untuk tes dan satu untuk pengguna asli
+* latihan butuh riwayat, keputusan butuh cepat
+@why
+Latihan membaca jutaan nilai lama dan boleh butuh beberapa menit. Sebuah pembayaran butuh satu nilai baru dalam milidetik. Tidak ada satu tempat yang bagus untuk keduanya, tetapi satu definisi harus mengisi keduanya.
+:::
 
 ## @lab Lab: pipeline data RAG di PostgreSQL dan pgvector
 Bangun separuh arsitektur offline dari sistem RAG untuk pusat bantuan pelanggan KopiKu: mengelola 116 dokumen panduan bisnis (jam operasional gerai, metode pembayaran, aturan parkir, daftar menu, informasi alergen, dan kebijakan refund) serta mengevaluasi 116 pertanyaan pengguna dengan jawaban berlabel. Anda akan mengimplementasikan fungsi pemotongan teks (chunking), komputasi embeddings, content hashing, sinkronisasi inkremental yang atomik, pencarian terfilter, evaluasi metrik akurasi, serta pembuatan indeks HNSW di pgvector. Rangkaian 43 pengujian otomatis akan memverifikasi setiap fungsionalitas dan membuktikan sifat idempotensi serta isolasi versi model.

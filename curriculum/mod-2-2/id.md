@@ -102,6 +102,24 @@ Perhatikan bahwa **tidak ada satu pun file yang pernah dimodifikasi di tempat**.
 > `pytest labs/mod-2-2/test_lab.py -v -k "test_table_definition or test_data_is_partitioned or test_layout"`
 > 5. Pastikan ke-3 pengujian lulus (`3 passed`). Amati bagaimana folder `metadata/` dan `data/` terbentuk di direktori penyimpanan lokal Anda.
 
+:::drill python Lewati file tanpa membukanya
+Sebuah manifest tahu hari terkecil dan terbesar di setiap file. Tulis `files_to_open(manifest, first, last)`: `manifest` adalah daftar `(name, min_day, max_day)`. Kembalikan nama file yang **mungkin** berisi hari dari `first` sampai `last`.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("files_to_open") ## Definisikan files_to_open(manifest, first, last).
+files_to_open([("a", 1, 10), ("b", 11, 20), ("c", 21, 31)], 12, 14) == ["b"] ## Dua dari tiga file tidak pernah dibuka.
+files_to_open([("a", 1, 10), ("b", 11, 20), ("c", 21, 31)], 10, 11) == ["a", "b"] ## Tepinya dihitung: hari 10 ada di a, hari 11 di b.
+files_to_open([("a", 1, 31), ("b", 1, 30)], 5, 5) == ["a", "b"] ## Data tidak terurut: setiap file mencakup sebulan penuh, jadi tidak ada yang bisa dilewati.
+files_to_open([("a", 5, 8)], 1, 31) == ["a"] ## File-nya berada di dalam rentang yang Anda minta.
+@hint
+Sebuah file boleh dilewati kalau `max_day < first` atau `min_day > last`. Simpan yang lain.
+@solution
+def files_to_open(manifest, first, last):
+    return [name for name, low, high in manifest if high >= first and low <= last]
+:::
+
 :::ask Pada pohon metadata Iceberg, apa yang membuat sebuah commit atomik?
 @options
 setiap file data ditulis ulang ke folder baru
@@ -132,6 +150,27 @@ Panduan implementasi praktis:
 - Operasi append dari banyak pipeline paralel berjalan sangat mulus; namun *operasi overwrite bersamaan* memerlukan koordinasi yang cermat. Pola umum di industri: pipeline streaming melakukan append terus-menerus, dan satu job pemeliharaan melakukan pemadatan (compaction); atur konfigurasi pemadatan agar tidak menimpa partisi yang sedang aktif ditulis oleh streaming.
 - Katalog metadata adalah koordinator pusat tunggal: katalog wajib mendukung pembaruan pointer secara atomik (misalnya PostgreSQL, layanan REST Catalog, AWS Glue, Nessie, atau Unity Catalog). Katalog juga menjadi tempat penegakan aturan hak akses (**access control**).
 - Percobaan ulang komit memiliki batas (PyIceberg melakukan retry beberapa kali dengan backoff). Pipeline produksi Anda wajib memicu alert monitoring jika sebuah commit akhirnya gagal permanen.
+
+:::drill python Commit hanya kalau tidak ada yang lebih cepat
+`table` adalah dictionary seperti `{"version": 7, "files": ["a"]}`. Tulis `commit(table, base, new_files)`: kalau versinya masih `base`, tambahkan file-nya, naikkan versi 1, dan kembalikan `True`. Kalau tidak, jangan ubah **apa pun** dan kembalikan `False`.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("commit") ## Definisikan commit(table, base, new_files).
+(lambda t: (commit(t, 7, ["b"]), t))({"version": 7, "files": ["a"]}) == (True, {"version": 8, "files": ["a", "b"]}) ## Tidak ada yang lebih cepat: versi 8 dengan kedua file.
+(lambda t: (commit(t, 7, ["c"]), t))({"version": 8, "files": ["a", "b"]}) == (False, {"version": 8, "files": ["a", "b"]}) ## Anda terlambat: ditolak, dan tabelnya tidak tersentuh.
+(lambda t: (commit(t, 7, ["b"]), commit(t, 7, ["c"]), commit(t, t["version"], ["c"]), t["files"]))({"version": 7, "files": ["a"]}) == (True, False, True, ["a", "b", "c"]) ## Penulis yang terlambat melihat lagi dan mencoba lagi: kedua tambahan ada.
+@hint
+Pertama `if table["version"] != base: return False`. Hanya setelah baris itu Anda boleh mengubah tabelnya.
+@solution
+def commit(table, base, new_files):
+    if table["version"] != base:
+        return False
+    table["files"].extend(new_files)
+    table["version"] += 1
+    return True
+:::
 
 :::ask Dua writer melakukan commit ke tabel Iceberg yang sama pada saat yang sama. Apa yang menjaga tabel tetap konsisten?
 @options
@@ -171,6 +210,26 @@ Operasi manipulasi baris individual (**Row-Level Changes** seperti `DELETE`, `UP
 Copy-on-write ideal untuk tabel analitik yang jarang diperbarui namun rutin dibaca dalam volume besar. Merge-on-read ideal untuk pipeline yang menerima pembaruan baris berfrekuensi tinggi (seperti Change Data Capture, Modul 3.2). Di lab praktis, perintah `table.delete(EqualTo("status", "cancelled"))` menghasilkan snapshot baru dengan operasi `delete`; tabel kemudian menampilkan 5 baris aktif, namun **snapshot 2 yang diambil sebelum delete tetap mengembalikan 7 baris**.
 
 Fakta teknis ini melahirkan konsekuensi hukum yang sangat krusial: **Operasi DELETE pada format tabel terbuka hanya menyembunyikan baris dari snapshot aktif; operasi tersebut sama sekali tidak memusnahkan data dari media penyimpanan fisik.** File data Parquet lama yang memuat baris tersebut masih tersimpan di bucket storage dan masih dirujuk oleh snapshot-snapshot lama, sehingga data tersebut masih bisa dibaca melalui query time travel. Untuk koreksi bisnis biasa, ini adalah fitur proteksi data yang luar biasa. Namun untuk **permintaan penghapusan data privasi (GDPR / Hak untuk Dilupakan)**, ini adalah jebakan kepatuhan hukum: data pribadi pengguna sebenarnya masih tersimpan di storage Anda. Untuk menghapusnya secara fisik, Anda wajib **menjadikan snapshot lama kedaluwarsa (expire snapshots)** sehingga tidak ada lagi metadata yang merujuk file tersebut, kemudian **menghapus file yatim (remove orphan files)** dari bucket penyimpanan fisik, serta menangani cadangan backup dan tabel turunan. Rancang kebijakan retensi dan penghapusan data secara sadar untuk setiap tabel.
+
+:::drill python File mana yang boleh benar-benar dihapus?
+`snapshots` adalah daftar berisi daftar file, yang tertua lebih dulu. Anda menyimpan `keep` snapshot terbaru dan mengakhiri sisanya. Tulis `erasable(snapshots, keep)`: daftar terurut file yang tidak lagi dibutuhkan snapshot **yang disimpan** mana pun.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("erasable") ## Definisikan erasable(snapshots, keep).
+erasable([["a"], ["a", "b"], ["b2", "a"]], 1) == ["b"] ## b ditulis ulang menjadi b2. File a sudah lama, tetapi masih dipakai.
+erasable([["a"], ["a", "b"], ["b2", "a"]], 2) == [] ## Dua snapshot disimpan: baris yang dihapus di b masih bisa dibaca!
+erasable([["x"], ["y"], ["z"]], 1) == ["x", "y"] ## Semua yang lama boleh pergi.
+erasable([["x"]], 1) == [] ## Jangan pernah menyentuh versi saat ini.
+@hint
+Buat set semua file di `snapshots[-keep:]` dan set semua file di `snapshots[:-keep]`. Kurangkan.
+@solution
+def erasable(snapshots, keep):
+    needed = {f for snap in snapshots[-keep:] for f in snap}
+    old = {f for snap in snapshots[:-keep] for f in snap}
+    return sorted(old - needed)
+:::
 
 :::ask Anda menjalankan `DELETE` pada tabel Iceberg. Apakah baris lama langsung hilang dari penyimpanan?
 @options
@@ -220,6 +279,23 @@ Bandingkan dengan file Parquet biasa yang mencocokkan kolom berdasarkan *nama te
 > 3. Jalankan pengujian evolusi skema di terminal:
 > `pytest labs/mod-2-2/test_lab.py -v -k "test_schema_evolution or test_new_schema"`
 > 4. Pastikan kedua pengujian lulus (`2 passed`). Verifikasi bahwa daftar file data Parquet di disk tidak berubah sama sekali (nol byte yang ditulis ulang) dan data lama membaca kolom baru sebagai `NULL`.
+
+:::drill python Baca file lama dengan skema baru
+Di dalam file, kolom disimpan menurut **id**. Tulis `read_row(row, schema)`: `row` adalah dictionary dari id ke nilai (dari file lama), `schema` dictionary dari id ke nama **saat ini**. Kembalikan dictionary dari nama ke nilai. Kolom yang tidak ada di file bernilai `None`.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("read_row") ## Definisikan read_row(row, schema).
+read_row({1: 501, 4: "paid"}, {1: "order_id", 4: "order_status"}) == {"order_id": 501, "order_status": "paid"} ## Berganti nama: file lama dibaca dengan nama baru.
+read_row({1: 501}, {1: "order_id", 6: "channel"}) == {"order_id": 501, "channel": None} ## Ditambahkan belakangan: baris lama menampilkan None.
+read_row({1: 501, 4: "paid"}, {1: "order_id"}) == {"order_id": 501} ## Dibuang: nilainya masih ada di file, tetapi tidak ada yang melihatnya.
+@hint
+`{name: row.get(col_id) for col_id, name in schema.items()}`
+@solution
+def read_row(row, schema):
+    return {name: row.get(col_id) for col_id, name in schema.items()}
+:::
 
 :::ask Di Iceberg Anda mengganti nama kolom `status` menjadi `order_status`. Apa yang terjadi pada file data lama?
 @options

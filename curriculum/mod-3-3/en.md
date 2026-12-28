@@ -365,17 +365,24 @@ Kafka deletes the extra events right away
 Every second the backlog grows by 2,000 events. Kafka keeps the records, so nothing is lost at first, but results fall further behind real time. Monitor lag and batch duration and add capacity before it matters.
 :::
 
-## @lesson Lambda vs. Kappa vs. unified lakehouse, PyFlink & Redpanda, stream joins, and real-time OLAP (Pinot, ClickHouse, Druid) {optional}
+## @lesson One code or two, joining two streams, and databases for live screens {optional}
+You know windows, watermarks and state. These four topics come on top of them, and interviewers like them. This is an extra lesson: you can skip it on your first pass.
 
-Extending Chapters 7 and 8 (ingestion, and queries including streaming) of *Fundamentals of Data Engineering* and Module 6 of the *DataTalksClub Data Engineering Zoomcamp*, four production streaming architectures appear frequently in system design interviews and low-latency platforms:
+### Two codes, or one?
 
-**1. Evolution of Streaming Architectures: Lambda → Kappa → Unified Lakehouse.**
-- **Lambda Architecture (2011):** Ran two separate codebases in parallel, a **Batch Layer** (Hadoop/Spark nightly full accuracy) and a **Speed Layer** (Storm/Flink approximate low-latency), merged in a serving view. *Fatal flaw:* Maintaining and debugging the exact same business logic in two different frameworks caused constant drift.
-- **Kappa Architecture (2014):** Eliminated the batch codebase by treating the **append-only Kafka log** as the single source of truth; to recompute historical logic, you spin up a new streaming consumer instance from offset `0`. *Limitation:* Replaying 2 years of raw events from Kafka takes days and scanning raw Kafka topics for ad-hoc SQL analytics is inefficient.
-- **Unified Lakehouse Streaming (Modern Standard):** One codebase (Spark Structured Streaming / Delta Live Tables / **PyFlink**) reads from **Kafka / Redpanda** and writes incremental checkpoints into **Apache Iceberg / Delta Lake** tables on S3/GCS, unifying sub-minute streaming ingestion with petabyte-scale columnar historical backfills.
+A company wants numbers now **and** numbers that are exactly right. Three answers were found, one after the other:
 
-**2. Local & Production Event Streaming with `Redpanda` and `PyFlink` (Flink SQL).**
-In local development and CI (as popularized by *Data Engineering Zoomcamp*), spinning up a full JVM Apache Kafka + ZooKeeper/KRaft cluster is heavy. **Redpanda** is a Kafka-API-compatible broker written in C++: one container, no JVM and no ZooKeeper, and Kafka clients such as `confluent-kafka` and Flink's Kafka connector talk to it unchanged. When paired with **PyFlink's Table API / Flink SQL**, you can declare stateful event-time tumbling windows and watermarks directly in SQL:
+| Name | Idea | Problem |
+|---|---|---|
+| **Lambda architecture** | a fast job for now, and a separate nightly job that is exact | the same rule is written twice, and one day the two disagree |
+| **Kappa architecture** | only the stream; to correct the past, read the log again from the start | reading two years of events again takes very long |
+| **Lakehouse** | one code writes to Iceberg or Delta tables; both the live job and the correction use the same tables | more to operate than one nightly job |
+
+In an interview, do not say that one of them is "the best". Say which problem each one solves, and that a nightly job alone is right when nobody needs live numbers.
+
+### A window, written in SQL
+
+Flink lets you write a stream job in SQL. **Redpanda** in the example is a program that speaks the same language as Kafka, but starts as one small container, which is handy on a laptop. You do not have to run this. Find three things you already know: the watermark, the window size, and the grouping.
 
 ```python
 # PyFlink Table API / Flink SQL: Event-time 5-minute Tumbling Window with a 30-second Watermark
@@ -398,7 +405,7 @@ t_env.execute_sql("""
     )
 """)
 
-# Stateful event-time window aggregation sinking continuously to Postgres / Iceberg:
+# Count per 5-minute window and region:
 t_env.execute_sql("""
     SELECT
         window_start,
@@ -413,16 +420,45 @@ t_env.execute_sql("""
 """)
 ```
 
-**3. Stream-to-Table Lookup Joins vs. Stream-to-Stream Interval Joins.**
-- **Stream-to-Table Join (Enrichment):** Joining a live stream of `orders` against a slowly changing `dim_store` table. The **table** is what the job keeps (in memory or broadcast state). Each order looks its store up once and moves on, so the stream itself does not have to be buffered.
-- **Stream-to-Stream Interval Join:** Joining a live stream of `ad_impressions` with a live stream of `ad_clicks` that arrive up to 30 minutes later. **Both streams must be buffered in RocksDB state**, and you **must** define an explicit time-bound interval (`ON click.imp_id = imp.imp_id AND click.ts BETWEEN imp.ts AND imp.ts + INTERVAL '30' MINUTE`) plus watermarks on *both* streams; otherwise Flink/Spark must keep every impression in state forever and will crash with an Out-Of-Memory (OOM) error!
+### Joining a stream
 
-**4. Real-Time OLAP Serving Engines (`ClickHouse`, `Apache Pinot`, `Apache Druid`, `StarRocks`).**
-When a user-facing product (like live surge-pricing maps or merchant analytics) requires **5,000 concurrent queries per second at `< 100 ms` p95 latency** over fresh Kafka streams, traditional cloud warehouses (BigQuery / Snowflake, designed for `1–10 second` analytical scans) are too slow and expensive. Real-time OLAP databases (**ClickHouse**, **Apache Pinot**, **Apache Druid**) ingest directly from Kafka topics, maintain pre-sorted sparse primary indexes / star-tree rollup indexes, and serve sub-100ms aggregations at high concurrency.
+- **With a table** (orders with the list of shops). Easy. The job keeps the small list in memory. Each order looks up its shop and moves on.
+- **With another stream** (ads that were shown, with clicks). Harder. The click comes minutes later, so the job must **remember** every ad until then. How long? If you do not say it, it remembers for ever, and one night the memory is full. So you must always give a time: "a click counts within 30 minutes".
+
+:::drill python Forget in time
+Write `forget_old(shown, now, minutes)`. `shown` is a dictionary: ad id to the minute it was shown. Return a **new** dictionary with only the ads that are at most `minutes` old at the time `now`.
+@starter
+# write your function below this line
+
+@check
+defines("forget_old") ## Define forget_old(shown, now, minutes).
+forget_old({"a": 0, "b": 20, "c": 45}, 50, 30) == {"b": 20, "c": 45} ## Ad a is 50 minutes old: gone.
+forget_old({"a": 20}, 50, 30) == {"a": 20} ## Exactly 30 minutes still counts.
+forget_old({}, 50, 30) == {} ## Nothing to remember.
+(lambda d: (forget_old(d, 100, 30), d)[1])({"a": 0}) == {"a": 0} ## The old dictionary is not changed.
+@hint
+A dictionary comprehension: `{ad: t for ad, t in shown.items() if now - t <= minutes}`
+@solution
+def forget_old(shown, now, minutes):
+    return {ad: t for ad, t in shown.items() if now - t <= minutes}
+:::
+
+### A database for live screens
+
+A warehouse is made for a few people with big questions. An app that shows **every shop owner** live numbers has thousands of people with small questions, and each one wants the answer in a blink. For this there are databases such as **ClickHouse**, **Apache Pinot** and **Apache Druid** (the group is called **real-time OLAP**). They read from Kafka directly and keep the data sorted, so a small question touches little data. Use one when customers look at the numbers, not for an internal report.
 
 > 🛠 **Try it (15 min, Python).** Simulate an impression-click stream join without Flink. With `random.seed(42)`, make 20,000 impressions, one every half second, and give 10% of them a click between 1 and 1,800 seconds later; sort all events by time. Process them in order, keeping impressions in a dict and counting a match when a click finds its impression no more than 30 minutes old. Run it twice: once keeping every impression forever, once also dropping impressions older than 30 minutes before each event (the time bound plus a watermark). Track the largest number of impressions held in state.
 >
 > **You should see:** both runs match the same number of clicks (about 2,000; ours was `1999`, and yours will differ a little, because it depends on the order in which you draw the random numbers). Without the bound the state peaks at `20000` impressions and is still `20000` at the end: it grows for as long as the stream runs. With the bound it never holds more than `3601` (30 minutes of impressions, an exact number: 2 per second for 1,800 seconds, plus one) and ends at a few hundred (`404` in our run, depending on the last events). A real stream runs for months, so only the second version survives. Measured with Python 3.14.
+
+:::ask A stream job joins ads with clicks. It runs well for a week, then stops with "out of memory". What was forgotten?
+@options
+a second Kafka broker to share the messages
+* a time limit after which an ad is forgotten
+an index on the ad id, to find it faster
+@why
+Without a limit the job keeps every ad for ever, in case a click still comes. A time limit in the join, together with watermarks on both streams, lets it throw old ads away.
+:::
 
 ## @lab Lab: model a watermark, then check it against real Spark
 Part A: write the windowing and watermark logic in plain Python until it reproduces the behaviour in the lesson's table. Part B: write the real Structured Streaming job that reads files as micro-batches, and verify that **Spark agrees with your model**, restarts correctly from its checkpoint, and drops a genuinely late event.

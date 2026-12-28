@@ -144,6 +144,30 @@ Pelajaran praktis untuk perancangan pipeline:
 - **Ukuran row group dan file yang ideal.** Ukuran row group sekitar 100.000 hingga 1.000.000 baris memberikan keseimbangan terbaik antara efektivitas skipping dan overhead metadata. Target ukuran satu file Parquet adalah 100 MB hingga 1 GB. Ribuan file berukuran kecil lambat diproses (masing-masing butuh pembukaan file, pembacaan footer, dan pencatatan metadata); inilah **small files problem**, yang diperbaiki melalui proses pemadatan (compaction, Modul 2.2).
 - **File Parquet bersifat immutable.** Anda tidak dapat memperbarui satu baris di tempat; modifikasi data berarti menulis file Parquet baru. Format tabel terbuka (Modul 2.2) membangun pembaruan yang aman di atas fondasi ini.
 
+:::drill python Mengapa kolom yang terurut menjadi mungil
+Parquet menulis nilai yang berulang hanya sekali, bersama jumlah pengulangannya (run-length encoding). Tulis `run_length(values)`: kembalikan daftar `(value, count)` untuk tetangga yang sama.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("run_length") ## Definisikan run_length(values).
+run_length(["paid", "paid", "paid", "sent"]) == [("paid", 3), ("sent", 1)] ## Empat nilai menjadi dua pasangan.
+run_length(["paid", "sent", "paid", "sent"]) == [("paid", 1), ("sent", 1), ("paid", 1), ("sent", 1)] ## Nilai yang sejenis, tetapi bercampur: tidak ada yang dihemat. Itulah mengapa pengurutan membantu.
+run_length([7] * 1000) == [(7, 1000)] ## Seribu nilai, satu pasangan.
+run_length([]) == [] ## Tidak ada masukan, tidak ada hasil.
+@hint
+Simpan daftar `out`. Kalau pasangan terakhir punya nilai yang sama, ganti dengan jumlah yang bertambah satu; kalau tidak, tambahkan `(value, 1)`.
+@solution
+def run_length(values):
+    out = []
+    for v in values:
+        if out and out[-1][0] == v:
+            out[-1] = (v, out[-1][1] + 1)
+        else:
+            out.append((v, 1))
+    return out
+:::
+
 :::ask Satu file Parquet punya 3 row group. Footer menyatakan `total` 0 sampai 100 di group 0, 100 sampai 200 di group 1, dan 200 sampai 300 di group 2. Anda menjalankan query `WHERE total > 250`. Berapa row group yang harus dibaca engine?
 @options
 ketiga row group, untuk memastikan
@@ -387,31 +411,65 @@ ganti ke floating point 128-bit yang lebih besar
 Float biner tidak bisa menyatakan kebanyakan pecahan desimal dengan tepat, sehingga galat menyelinap. Bilangan bulat dalam satuan mata uang terkecil, atau DECIMAL, bersifat eksak.
 :::
 
-## @lesson Matriks serialisasi & kompresi (Lampiran A) serta arsitektur internal NoSQL (LSM-Tree vs. B-Tree) {optional}
+## @lesson Format file mana untuk apa, dan mengapa Cassandra menulis begitu cepat {optional}
+Dua pertanyaan yang selalu muncul di setiap rapat desain: "Format file apa yang kita pakai di sini?" dan "Mengapa database itu menulis begitu cepat, tetapi membaca lebih lambat?" Ini materi tambahan: boleh dilewati pada putaran pertama.
 
-*(Sintesis opsional: referensi ini menjembatani format file yang Anda pakai di sini dengan indeks `B+Tree` database relasional dari Modul 0.3/1.3 dan mesin penyimpanan `LSM-Tree` berkecepatan tulis tinggi di balik database wide-column Modul 1.7.)*
+### Pertanyaan 1. Format mana?
 
-Dua pertanyaan arsitektur penyimpanan selalu muncul dalam tinjauan produksi (Bab 6 & Lampiran A *Fundamentals of Data Engineering* karya Reis & Housley) maupun wawancara senior data engineer: **(1) Format file dan codec kompresi apa yang paling tepat untuk tiap tahap pipeline?** dan **(2) Bagaimana mesin penyimpanan NoSQL (`LSM-Tree`) berbeda dari database relasional (`B+Tree`) saat kita menarik atau menyajikan data?**
+Mengubah data di memori menjadi byte untuk file atau jaringan disebut **serialisasi (serialization)**. Tanyakan satu hal dulu: apakah pembacanya ingin **beberapa kolom dari banyak baris**, atau **baris utuh, satu per satu**?
 
-**1. Matriks Trade-Off Serialisasi & Kompresi (Lampiran A Reis & Housley).**
+| Format | Disimpan per | Dipakai untuk |
+|---|---|---|
+| **Parquet** | kolom | analisis: pilihan biasa untuk lake atau warehouse |
+| **ORC** | kolom | sama, di sistem Hive yang lebih lama |
+| **Avro** | baris | pesan di Kafka, dengan skema yang berubah seiring waktu |
+| **Protobuf** | baris | pesan kecil dan cepat antarprogram |
+| **Arrow** | kolom, di memori | menyerahkan tabel dari satu alat ke alat lain tanpa menyalinnya |
+| **CSV, JSONL** | baris, sebagai teks | yang dikirim orang lain; ubah menjadi Parquet sejak awal |
 
-| Format | Tata Letak | Evolusi Skema | Kompresi & Splittability | Kasus Penggunaan Produksi Terbaik |
-|---|---|---|---|---|
-| **Apache Parquet** | **Kolumnar** (Row Group → Column Chunk → Page + statistik Footer) | Baik (tambah/hapus kolom; berbasis ID di Iceberg/Delta) | Tinggi (`4×–10×` via Dictionary + RLE + Bit-packing + **Zstd / Snappy**). Dapat dibagi (splittable) per row group. | **Standar utama penyimpanan lakehouse & warehouse analitik** (`S3/GCS`, Spark, DuckDB, Polars, BigQuery, Snowflake). |
-| **Apache ORC** | **Kolumnar** (Stripe + Index/Data/Footer) | Baik | Kompresi sangat tinggi dengan **Zstd / Zlib**. Splittable per stripe. | Klaster analitik skala besar berbasis Hive / Trino / Presto. |
-| **Apache Avro** | **Biner berbasis baris** (skema JSON di dalam header file) | **Terbaik di kelasnya** (resolusi skema reader/writer penuh di Schema Registry) | Penanda blok splittable; dipadukan dengan **Snappy / Deflate**. | **Payload event streaming Kafka**, log CDC, dan landing zone padat-tulis yang membaca satu baris utuh sekaligus. |
-| **Protocol Buffers (Protobuf)** | **Biner berbasis baris** (tag nomor field `1, 2, 3`) | **Terbaik di kelasnya** (aman backward/forward lewat ID tag nomor) | Ukuran paket jaringan sangat ringkas; memerlukan framing agar file dapat dibagi (splittable). | **Microservice gRPC, telemetri mobile, dan topik Kafka berkecepatan tinggi**. |
-| **Apache Arrow (IPC / Feather)** | **Kolumnar di memori** (buffer byte zero-copy) | Spesifikasi tipe memori yang presisi | Framing **LZ4 / Zstd** opsional untuk transfer jaringan cepat. | **Pertukaran memori zero-copy** antara Python, Polars, DuckDB, Spark Pandas UDF, dan Flight RPC. |
-| **CSV / JSONL** | **Teks berbasis baris** | Tidak ada (teks tanpa tipe, rawan schema drift diam-diam) | Hanya splittable jika tidak dikompresi atau memakai `bzip2`; **CSV Gzip TIDAK splittable**! | Pertukaran file manual atau pendaratan awal API pihak ketiga sebelum diubah ke Parquet Bronze. |
+**Dan kompresinya?** **Zstd** adalah pilihan pertama yang baik untuk Parquet: kecil dan cepat dibaca. **Snappy** sedikit lebih besar dan sangat ringan untuk CPU. Satu jebakan layak diingat: `.csv.gz` yang besar **tidak bisa dibagi**. Seratus komputer menunggu sementara satu komputer membukanya dari awal. Banyak file yang lebih kecil, atau Parquet, menyelesaikannya.
 
-*Aturan Praktis Codec Kompresi:* Gunakan **Zstandard (`Zstd`)** untuk data lake Parquet hangat/dingin (rasio kompresi lebih hemat *sekaligus* dekompresi lebih cepat daripada Gzip) dan **Snappy** atau **LZ4** untuk buffer streaming/shuffle panas yang mengutamakan latensi CPU rendah. Jangan pernah menyimpan file CSV multi-gigabyte sebagai satu file `.csv.gz` di S3/GCS: karena **Gzip tidak dapat dibagi (non-splittable)**, klaster Spark atau DuckDB dengan 100 core terpaksa menyerahkan seluruh file itu ke **1 core CPU saja**!
+:::ask Mitra mengirim satu file `orders.csv.gz` sebesar 40 GB. Cluster Anda punya 100 core, tetapi hanya satu yang bekerja. Mengapa?
+@options
+cluster hanya bisa membaca Parquet secara paralel
+* gzip hanya bisa dibuka mulai dari bagian awalnya
+40 GB terlalu kecil untuk dibagi ke semua core
+@why
+Untuk tahu isi tengah file gzip, Anda harus membuka semua yang ada sebelumnya. Jadi satu core mengerjakan semuanya. CSV biasa bisa dipotong-potong, dan Parquet terdiri dari row group yang dikompresi satu per satu.
+:::
 
-**2. Arsitektur Internal `B+Tree` Relasional vs. `LSM-Tree` (Log-Structured Merge-Tree) NoSQL.** Saat membangun pipeline ingestion, Anda akan sering menarik data dari sistem NoSQL (**MongoDB** document store, **DynamoDB / Redis** key-value store, **Cassandra / Bigtable** wide-column store):
+### Pertanyaan 2. Mengapa sebagian database menulis begitu cepat?
 
-| Mesin Penyimpanan | Digunakan Oleh | Jalur Tulis (Write Path) | Jalur Baca (Read Path) | Dampak bagi Data Engineer (Ingestion & Serving) |
-|---|---|---|---|---|
-| **B+Tree** (Berorientasi halaman, update halaman di tempat + WAL) | PostgreSQL, MySQL, SQL Server, Oracle | Menulis ke **WAL** (*Write-Ahead Log*, log append-only untuk ketahanan data sebelum halaman data diubah), lalu memodifikasi halaman B-Tree berukuran tetap `8 KB / 16 KB` di tempat (memicu I/O disk acak saat penulisan padat). | **Pembacaan titik & rentang O(log N) yang sangat cepat** menelusuri pointer pohon berimbang. | Tarik data menggunakan **WAL Change Data Capture (Debezium)** alih-alih melakukan polling `SELECT *`, agar tidak berebut kunci halaman (page lock) dengan transaksi OLTP. |
-| **LSM-Tree** (Append-only MemTable → SSTable immutable + Compaction) | Cassandra, RocksDB, Bigtable, HBase, ScyllaDB | Menulis ke WAL + **MemTable** terurut di RAM; menguras secara berurutan ke file **SSTable (Sorted String Table)** immutable di disk; proses latar **Compaction** menggabungkan SSTable. | Memeriksa MemTable + memeriksa SSTable dengan bantuan **Bloom Filter** (yang memberi tahu dalam O(1) apakah suatu kunci *pasti tidak ada* di sebuah SSTable). | **Throughput tulis super tinggi** untuk telemetri IoT dan online feature store. Tarik perubahan ke hilir melalui **DynamoDB Streams / MongoDB Change Streams** ke Parquet Bronze. |
+Bayangkan dua cara menyimpan buku telepon di kertas.
+
+- **Buku yang rapi (B-tree: PostgreSQL, MySQL).** Setiap nama baru langsung ditaruh di tempatnya. Menulis lebih lambat, karena Anda harus mencari halamannya. Membaca cepat: satu kali lihat, satu tempat.
+- **Tumpukan catatan (LSM-tree: Cassandra, RocksDB, Bigtable).** Anda menulis setiap nama baru di catatan paling atas. Kalau penuh, catatan yang sudah diurutkan itu ditaruh di tumpukan dan tidak pernah diubah lagi. Menulis sangat cepat. Membaca lebih banyak kerja: lihat catatan teratas, lalu berikutnya, lalu berikutnya. Di jam sepi Anda menggabungkan catatan lama menjadi satu (**compaction**).
+
+Catatan teratas disebut **MemTable** (di memori), catatan yang selesai disebut **SSTable** (file). Sebuah pembantu kecil, **Bloom filter**, bisa berkata "nama ini pasti **tidak** ada di catatan ini", jadi sebagian besar catatan tidak pernah dibuka.
+
+:::drill python Membaca dari tumpukan catatan
+Tulis `read_key(memtable, sstables, key)`. `memtable` adalah dictionary, `sstables` adalah daftar dictionary, **yang terbaru lebih dulu**. Kembalikan nilai terbaru dari `key`, atau `None` kalau tidak ada.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("read_key") ## Definisikan read_key(memtable, sstables, key).
+read_key({"ani": 3}, [{"ani": 2}, {"ani": 1}], "ani") == 3 ## Memori menyimpan nilai terbaru.
+read_key({}, [{"budi": 7}, {"ani": 1, "budi": 5}], "budi") == 7 ## File terbaru yang menang, nilai lama hanya tertutup.
+read_key({}, [{"budi": 7}, {"ani": 1}], "ani") == 1 ## Kadang Anda harus melihat ke file tertua.
+read_key({"ani": 0}, [{"ani": 9}], "ani") == 0 ## Nilai 0 juga sebuah nilai.
+read_key({}, [], "ani") is None ## Belum ada yang ditulis.
+@hint
+Lakukan loop atas `[memtable] + sstables` dan kembalikan nilai dari yang pertama kali memenuhi `key in table`.
+@solution
+def read_key(memtable, sstables, key):
+    for table in [memtable] + sstables:
+        if key in table:
+            return table[key]
+    return None
+:::
+
+**Untuk pipeline Anda:** jangan menyalin database seperti ini dengan `SELECT *` besar di siang hari. Kedua jenis lebih dulu menulis setiap perubahan ke sebuah log, dan Anda bisa membaca log itu: change data capture, di Modul 3.2.
 
 > 🛠 **Coba sendiri (15 menit, Python dengan `pandas` dan `pyarrow`).** Baca `data/orders.csv` sebagai teks, simpan baris yang `total_idr`-nya hanya berisi angka dan jadikan `order_id`, `customer_id`, dan `total_idr` integer, lalu ulang barisnya 30 kali. Tulis tabel yang sama dengan enam cara: CSV, CSV ber-gzip, dan Parquet dengan `compression=` `"none"`, `"snappy"`, `"gzip"`, dan `"zstd"` (`pyarrow.parquet.write_table`). Bandingkan ukuran filenya, dan tebak urutannya sebelum melihat.
 >

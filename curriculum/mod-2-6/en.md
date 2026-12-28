@@ -169,6 +169,24 @@ The lab's `join_rows_moved` captures the rules: if both tables are distributed b
 >    `pytest labs/mod-2-6/test_lab.py -k "TestClusteringQuality or TestDistribution or TestJoinMovement" -v`
 > 5. **Success Indicator:** 13 tests report `PASSED`, verifying zero network movement for co-located joins and replicated dimension tables.
 
+:::drill python Everyone waits for the slowest node
+A query is finished when the **slowest** node is finished. Write `slowdown(rows_per_node)`: how many times longer it takes than with a perfectly even spread. That is the largest number divided by the average, rounded to 1 decimal.
+@starter
+# write your function below this line
+
+@check
+defines("slowdown") ## Define slowdown(rows_per_node).
+slowdown([100, 100, 100, 100]) == 1.0 ## Perfectly even.
+slowdown([700, 100, 100, 100]) == 2.8 ## One busy node: the whole query takes 2.8 times as long.
+slowdown([1000, 0, 0, 0]) == 4.0 ## All rows on one node: you pay for four and use one.
+@hint
+`max(rows_per_node) / (sum(rows_per_node) / len(rows_per_node))`, inside `round(..., 1)`.
+@solution
+def slowdown(rows_per_node):
+    average = sum(rows_per_node) / len(rows_per_node)
+    return round(max(rows_per_node) / average, 1)
+:::
+
 :::ask You join `orders` and `customers` on `customer_id` in an MPP warehouse. Which distribution avoids moving data across the network?
 @options
 distribute both tables EVEN, round-robin
@@ -307,6 +325,30 @@ WHEN NOT MATCHED THEN
 > 3. Run the tests in terminal:
 >    `pytest labs/mod-2-6/test_lab.py -k TestLoadPlanning -v`
 > 4. **Success Indicator:** All 4 tests in `TestLoadPlanning` report `PASSED`, confirming balanced file sizing without small-file overhead.
+
+:::drill python A MERGE you may run twice
+Write `merge(target, batch)`. `target` is a dictionary: order id to `(updated_at, status)`. `batch` is a list of `(order_id, updated_at, status)`, in any order, perhaps with repeats. Return a **new** dictionary: new orders are added, and an existing order changes only when the batch row is **newer**.
+@starter
+# write your function below this line
+
+@check
+defines("merge") ## Define merge(target, batch).
+merge({1: (5, "paid")}, [(2, 6, "paid")]) == {1: (5, "paid"), 2: (6, "paid")} ## A new order is added.
+merge({1: (5, "paid")}, [(1, 9, "refunded")]) == {1: (9, "refunded")} ## A newer row replaces.
+merge({1: (5, "paid")}, [(1, 3, "placed")]) == {1: (5, "paid")} ## A late, old message changes nothing.
+merge({}, [(1, 9, "refunded"), (1, 5, "paid")]) == {1: (9, "refunded")} ## Twice in one batch: the newest wins, whatever the order.
+(lambda b: merge(merge({}, b), b) == merge({}, b))([(1, 5, "paid"), (2, 6, "paid")]) == True ## Running it twice gives the same table.
+(lambda t: (merge(t, [(1, 9, "x")]), t)[1])({1: (5, "paid")}) == {1: (5, "paid")} ## The old dictionary is not changed.
+@hint
+Start with `out = dict(target)`. For each row: `if order_id not in out or updated_at > out[order_id][0]`, write it.
+@solution
+def merge(target, batch):
+    out = dict(target)
+    for order_id, updated_at, status in batch:
+        if order_id not in out or updated_at > out[order_id][0]:
+            out[order_id] = (updated_at, status)
+    return out
+:::
 
 :::ask You must load 10 million rows into a warehouse each night. Which path is the right one?
 @options
@@ -824,11 +866,12 @@ snow connection remove kopiku
 
 **What you can now say in an interview:** "I loaded files into Snowflake from a stage with COPY INTO, cleaned and reconciled the data, used clones for safe tests and restored a dropped table. I also check what a CREATE statement really made, because I once got a different kind of warehouse than I asked for."
 
-## @lesson Python-to-warehouse connectors, RBAC role hierarchies, BI rollup marts, and external vs. native tables {optional}
+## @lesson Loading from Python, who may read what, and small tables for dashboards {optional}
+Three things you do in your first weeks with any cloud warehouse: load a table from Python, give somebody access, and make a slow dashboard fast. This is an extra lesson: you can skip it on your first pass.
 
-Combining the best production practices from *Data Engineering 101*, *DataTalksClub Data Engineering Zoomcamp*, and *Google Business Intelligence*, four practical workflows complete your cloud data warehouse toolkit:
+### 1. Load a table from Python
 
-**1. Programmatic Python-to-Warehouse Bulk Connectors (`Snowflake` & `BigQuery`).** When a Python pipeline loads a cleaned DataFrame into a cloud warehouse, never loop over rows with `cursor.execute("INSERT INTO ...")`. Use the native columnar bulk loader SDKs, which stage compressed Parquet/Arrow buffers directly into cloud storage and trigger a parallel warehouse load job:
+The rule from Module 1.2 stays: one big load, never a loop of `INSERT`s. Each warehouse has a function for it. It turns your DataFrame into Parquet, puts it into storage and starts one load job:
 
 ```python
 # --- A. SNOWFLAKE: Bulk Arrow/Parquet Load via write_pandas + Parameterized Query ---
@@ -866,7 +909,11 @@ load_job = bq.load_table_from_dataframe(
 load_job.result()  # Waits for atomic partition replacement
 ```
 
-**2. Cloud Warehouse Role-Based Access Control (RBAC) Hierarchy.** In Snowflake, BigQuery, and Databricks Unity Catalog, never grant table permissions directly to individual human users, and never run pipelines as `ACCOUNTADMIN` / `Project Owner`. Separate **Access Roles** (what objects can be read/written) from **Functional Roles** (job titles):
+Look at three details. The program has **its own user** (`SVC_ELT_LOADER`) and a key file, never your password. The value in the query goes through `%s`, never through an f-string, so nobody can smuggle SQL into it. And `$20260202` with `WRITE_TRUNCATE` replaces **one day**: you may run it twice.
+
+### 2. Give access to a role, not to a person
+
+Ten analysts need the same 40 tables. If you give the rights to each person, you write 400 rules, and when somebody leaves, one is forgotten. So give the rights to a **role**, and give the role to people. This is **RBAC**, role-based access control:
 
 ```sql
 -- Snowflake / Warehouse RBAC Least-Privilege Pattern:
@@ -885,9 +932,35 @@ GRANT SELECT ON FUTURE TABLES IN SCHEMA PROD_DW.MARTS TO ROLE ROLE_BI_READER;
 GRANT ROLE ROLE_BI_READER TO USER SVC_LOOKER_BI;
 ```
 
-**3. External Tables vs. Native Managed Warehouse Tables.** Both BigQuery and Snowflake can query Parquet/Iceberg files sitting in your GCS/S3 bucket directly via an **External Table** (`CREATE EXTERNAL TABLE ... OPTIONS(format='PARQUET', uris=['gs://kopiku-lake/orders/*.parquet'])`), or ingest them into a **Native Table**:
-- **External Tables:** Zero warehouse storage duplication cost; great for cold archival logs or one-off exploration. However, query planning is slower and fine-grained clustering/BI Engine acceleration is more limited (unless using **BigLake / Iceberg tables** with pinned metadata).
-- **Native Managed Tables + Pre-Aggregated BI Rollup Marts:** For hot executive dashboards in Tableau or Looker, load atomic facts into partitioned/clustered native tables and materialize **Rollup Target Tables** (`mart_daily_store_rollup` at `(order_date, store_id, product_category)` grain). Pointing Tableau at a 50,000-row daily rollup instead of a 2-billion-row fact table means every filter reads 40,000 times fewer rows (2,000,000,000 / 50,000), and on a warehouse that bills by bytes scanned, the bill shrinks with it.
+The two habits that matter: `FUTURE TABLES` also covers the tables you build tomorrow. And no pipeline runs as the administrator, because a mistake there can delete everything.
+
+### 3. A small table for the dashboard
+
+A dashboard shows revenue per day and shop. The fact table has 2 billion rows. If the chart reads it at every click, it is slow and you pay each time. Sum it **once per night** into a small table with one row per day, shop and category, a **rollup**. With 50,000 rows it is 40,000 times smaller.
+
+The price: a rollup can only answer questions about its own columns. Try it:
+
+:::drill python Can the small table answer it?
+Write `pick_table(question_columns, rollups)`. `rollups` is a dictionary: table name to `(columns, rows)`. Return the name of the **smallest** rollup that has all the columns of the question. When no rollup has them all, return `"fact_orders"`.
+@starter
+# write your function below this line
+
+@check
+defines("pick_table") ## Define pick_table(question_columns, rollups).
+pick_table(["day"], {"by_day": (["day"], 365), "by_day_shop": (["day", "shop"], 50000)}) == "by_day" ## Both could answer: take the smaller one.
+pick_table(["shop"], {"by_day": (["day"], 365), "by_day_shop": (["day", "shop"], 50000)}) == "by_day_shop" ## Only one of them knows the shop.
+pick_table(["customer"], {"by_day": (["day"], 365)}) == "fact_orders" ## Nobody knows the customer: use the big table.
+pick_table(["day"], {}) == "fact_orders" ## No rollups at all.
+@hint
+Collect `(rows, name)` for every rollup where `set(question_columns) <= set(columns)`, then take `min(...)`.
+@solution
+def pick_table(question_columns, rollups):
+    fits = [(rows, name) for name, (columns, rows) in rollups.items()
+            if set(question_columns) <= set(columns)]
+    return min(fits)[1] if fits else "fact_orders"
+:::
+
+**And files that stay outside?** An **external table** lets the warehouse read Parquet files in your bucket without loading them. That is good for old logs that you open twice a year. For a dashboard that is opened every day, load the data into a **native table**: the warehouse then knows more about it and reads less.
 
 > 🛠 **Try it (15 min, Python with DuckDB).** Generate `data/orders.csv` first if it is not present yet (`python3 labs/shared/shopgen.py --out data`). Load the rows of `data/orders.csv` whose `total_idr` is all digits and whose `order_ts` survives `TRY_CAST`, and make a bigger fact table by repeating them 300 times (`CROSS JOIN range(300)`), with `order_date`, `payment_method`, `status` (lowercased and trimmed: the file spells it several ways) and `total_idr`. Build a rollup at the grain `(order_date, payment_method, status)` with `count(*)` and `sum(total_idr)`. Answer the dashboard question "revenue per payment method, not cancelled, 10 to 16 January" from both tables, check that the answers are identical, and time each query five times.
 >

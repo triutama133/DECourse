@@ -1093,11 +1093,17 @@ avoiding the use of any libraries at all
 Exact or bounded versions make builds repeatable, and a lock file makes them exactly repeatable. Without pins, a new release can change behaviour while you sleep.
 :::
 
-## @lesson Concurrent I/O, bulk database loading, integration testing, and live-coding patterns {optional}
+## @lesson Faster loading, and the five patterns of a Python interview {optional}
+Your job works. Now it must be fast, and somebody will ask you in an interview why it is fast. Three ideas for the job, then five patterns for the interview. This is an extra lesson: you can skip it on your first pass.
 
-As you move from small scripts to production data pipelines and technical interviews, four engineering patterns separate a job-ready Data Engineer from a beginner:
+### Idea 1. Wait for many answers at once, but politely
 
-**1. Bounded Concurrent I/O (`ThreadPoolExecutor` + Rate Limiting).** Fetching 400 clinic or store API endpoints sequentially at `250 ms` network latency per call takes `100 seconds` of mostly waiting on sockets. Launching 400 threads at once, however, triggers instant `HTTP 429 Too Many Requests` bans or exhausts database connections. Production Python ingestion uses a **bounded worker pool** paired with a **thread-safe rate limiter**:
+You must ask an API for the data of 400 shops. Each answer takes 250 ms, and almost all of that is **waiting** (this waiting is the **latency**). One after the other: 400 × 0.25 s = 100 seconds of doing nothing.
+
+While one call waits, another can already start. That is what **threads** are good for. But 400 calls at the same moment is like 400 people at one counter: the API answers `429 Too Many Requests`. So you need two limits:
+
+- **a pool**: never more than, for example, 8 calls at the same time;
+- **a throttle**: never more than 20 new calls per second, for all threads together.
 
 ```python
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -1126,23 +1132,44 @@ def fetch_all_bounded(endpoints: list[str], fetch_fn, max_workers: int = 8) -> l
     return results
 ```
 
-**2. Bulk Database Loading vs. Row-by-Row `INSERT`s.** Never load 500,000 rows into PostgreSQL or a cloud warehouse using a Python `for` loop with `cursor.execute("INSERT ...")`. Measured on PostgreSQL 16 with psycopg 3.3, loading 100,000 rows over a local connection took **34 to 39 seconds** as a loop of `INSERT`s, **2.6 seconds** with `executemany()` (psycopg 3 pipelines the statements) and **0.1 seconds** with `COPY`.
-- **PostgreSQL:** Stream rows straight into PostgreSQL's `COPY ... FROM STDIN` protocol. In psycopg 3: `with cur.copy("COPY stg_orders (order_id, customer_id, status, total_idr) FROM STDIN") as cp:` and then `cp.write_row(row)` for each row. (Older code uses psycopg2's `cursor.copy_expert(sql, file)` for the same thing.)
-- **Cloud Warehouses:** Write Snappy-compressed Parquet chunks and trigger a single bulk load job (`snowflake.connector.pandas_tools.write_pandas`, BigQuery `load_table_from_uri`, or Redshift/Snowflake `COPY INTO`).
+Read it from the bottom: `fetch_all_bounded` gives the work to 8 workers. Each worker calls `throttled_fetch`, which first takes the next free time slot. The **lock** makes sure two workers never take the same slot. It is the same problem as two cashiers and one stock number.
 
-**3. Unit Tests vs. End-to-End ELT Integration Tests.**
-- **Unit Test (`test_parse_row`):** Calls your pure function `clean_order(raw_dict)` in memory with zero files, network sockets, or databases (`< 1 ms` per test).
-- **Integration Test (`test_pipeline_end_to_end`):** Wires a mocked HTTP source + your Pydantic validation gate + an ephemeral SQLite/DuckDB database in `tmp_path`, runs the job twice, and asserts that: (a) valid rows land in the target table with exact integer sums, (b) bad rows land in `quarantine.jsonl`, and (c) the second run produces **zero duplicate rows** (idempotency).
+### Idea 2. Give the database one big box, not 100,000 letters
 
-**4. The 5 Canonical Python Data Engineering Live-Coding Interview Patterns.** Most 45-minute Python screens for data engineers test some version of these five:
+Loading 100,000 rows into PostgreSQL, measured on one computer (PostgreSQL 16, psycopg 3.3):
 
-| # | Interview Pattern | What the Interviewer Is Checking | Key Python Construct |
-|---|---|---|---|
-| **1** | **Constant-Memory `yield` Streaming & Chunking** | You don't call `.readlines()` or load a 50 GB file into a list. | `def stream_valid(path):` with `yield row` + `itertools.islice` batching |
-| **2** | **Exponential Backoff + Jitter & Atomic Checkpointing** | You retry only `429 / 5xx`, honor `Retry-After`, and save state via `os.replace`. | `delay = min(cap, base * (2 ** attempt)) * random.uniform(0.5, 1.0)` |
-| **3** | **Nested JSON Flattening & Schema Drift Diffing** | You explode `order -> items[]` into parent/child rows without losing empty-item orders, and flag added/removed keys. | `expected_keys - actual_keys` set algebra + explicit parent/child tuples |
-| **4** | **Salted `HMAC-SHA256` PII Tokenization** | You know plain `sha256(phone)` is reversible via rainbow tables and use a secret salt + constant-time comparison. | `hmac.new(salt.encode(), norm_email.encode(), hashlib.sha256).hexdigest()` |
-| **5** | **In-Memory Sliding Window / Watermark Eviction** | You maintain rolling 5-minute counts over an event stream by evicting expired timestamps rather than keeping all history in RAM. | `collections.deque` or `heapq` keyed by `event_ts` |
+| How | Time |
+|---|---|
+| a `for` loop with one `INSERT` per row | 34–39 s |
+| `executemany()` | 2.6 s |
+| `COPY` | 0.1 s |
+
+Same rows, more than 300 times faster. In psycopg 3 it looks like this:
+
+```text
+with cur.copy("COPY stg_orders (order_id, status, total_idr) FROM STDIN") as cp:
+    for row in rows:
+        cp.write_row(row)
+```
+
+Cloud warehouses follow the same idea: write Parquet files, then start **one** load job. Never a loop of `INSERT`s.
+
+### Idea 3. Test the small part and the whole road
+
+- A **unit test** checks one function in memory: `clean_order({...})` gives the right dictionary. No files, no network, less than a millisecond. Write many.
+- An **integration test** runs the whole job with a pretend API and a small temporary database, **twice**. It checks three things: the good rows arrived with the right total, the bad rows are in quarantine, and the second run added nothing. Write a few.
+
+### Five patterns interviewers like
+
+| # | The question | What they want to see |
+|---|---|---|
+| 1 | "Read a 50 GB file." | `yield` one row at a time (Lesson 5), never `.readlines()` |
+| 2 | "The API fails sometimes." | retry only 429 and 5xx, wait longer each time, save progress with `os.replace` (Lesson 6) |
+| 3 | "An order contains a list of items. Make a table." | one row per item, and an order **without** items is not lost |
+| 4 | "Hide the phone numbers, but let us still join on them." | a hash with a secret key (`hmac`), not a plain hash |
+| 5 | "Count the events of the last 5 minutes." | keep a `deque`, throw away old times from the left |
+
+Pattern 4 surprises people. A plain **SHA-256** of a phone number looks secret, but there are only so many phone numbers. Anyone can hash them all and compare; a ready-made list of such hashes is called a **rainbow table**. In the second drill below you do it yourself.
 
 > 🛠 **Try it (15 min, Python).** Fake an API call with `def fetch(ep): time.sleep(0.25); return {"ep": ep}` and fetch 40 endpoints three ways: a plain loop, `fetch_all_bounded` above with 8 workers and no throttle, and the same with the 20-per-second throttle. (Give `fetch_all_bounded` a `min_interval_sec` parameter that it passes on to `throttled_fetch`, so `0` switches the throttle off.) Time each with `time.perf_counter()` and check that all three return 40 results. Before running, predict the three times from the numbers alone.
 >
@@ -1178,13 +1205,38 @@ threads can only ever be started ten at a time
 Threads help because the work is mostly waiting, but unlimited concurrency triggers rate limits and exhausts connections. A bounded pool with rate limiting gets most of the speed-up safely.
 :::
 
+:::drill python Why a plain hash hides nothing
+A colleague "protected" phone numbers with plain SHA-256. Show that this is not enough: write `find_phone(secret_hash, candidates)`. Hash every phone number in the list `candidates` and return the one whose hash equals `secret_hash`, or `None`.
+@starter
+import hashlib
+# write your function below this line
+
+@check
+defines("find_phone") ## Define find_phone(secret_hash, candidates).
+find_phone(hashlib.sha256(b"0812003").hexdigest(), ["0812001", "0812002", "0812003"]) == "0812003" ## The "hidden" number is found.
+find_phone(hashlib.sha256(b"0999").hexdigest(), ["0812001"]) is None ## Not in the list: None.
+find_phone("abc", []) is None ## An empty list finds nothing.
+@hint
+`hashlib.sha256(phone.encode()).hexdigest()` for each phone, inside a `for` loop.
+@solution
+import hashlib
+def find_phone(secret_hash, candidates):
+    for phone in candidates:
+        if hashlib.sha256(phone.encode()).hexdigest() == secret_hash:
+            return phone
+    return None
+:::
+
+With `hmac` and a secret key, the attacker would need the key too. That is why a **salted** or keyed hash is the answer, and why the key never goes into Git.
+
 ## @part Working on a team
 
-## @lesson Pre-commit hooks, virtual environments, and Agile data team pull requests {optional}
+## @lesson Checks before every commit, and a pull request that shows proof {optional}
+In a team, your change passes four doors before it reaches `main`: a check on your own computer, your branch, an automatic check on GitHub (**CI**, for example with GitHub Actions), and a teammate who reads it. This lesson is about the first door and the last one. This is an extra lesson: you can skip it on your first pass.
 
-On a real data engineering team, you rarely work alone on the `main` branch. Every change goes through a feature branch (`git switch -c feat/add-store-scd2`), automated **pre-commit hooks** on your laptop, a **GitHub Actions CI** run, and a **Pull Request (PR)** reviewed by a teammate.
+### The first door: a check before every commit
 
-**1. Automated Pre-Commit Hooks (`.pre-commit-config.yaml`).** Waiting until code reaches GitHub to discover that you accidentally staged a 200 MB CSV export, left a private API key in a script, or broke Python formatting wastes everyone's time. The `pre-commit` framework runs fast local checks *before* `git commit` is allowed to succeed:
+You have just committed a 200 MB file, or a password. On GitHub it is in the history, and other people may have copied it. It is much cheaper to be stopped **before** the commit. The tool `pre-commit` does that. You describe the checks in one file:
 
 ```yaml
 # .pre-commit-config.yaml: runs automatically on every `git commit`
@@ -1207,15 +1259,29 @@ repos:
       - id: ruff-format                # Deterministic Python formatter (replaces black)
 ```
 
-Once you run `pip install pre-commit && pre-commit install`, Git runs those seven checks automatically on every commit, and the commit stops if one fails.
+Then, once per project: `pip install pre-commit && pre-commit install`. From now on Git runs these seven checks at every commit. If one fails, there is no commit, and you repair it in a minute.
 
-**2. Modern Environment Isolation (`venv` and `uv`).** Whether a team uses standard `python3 -m venv .venv` with `requirements.txt` or modern `pyproject.toml` with `uv` (`uv venv && uv pip sync`), the rule is identical: **one project, one isolated environment, pinned versions committed to Git, virtual environment directory ignored in `.gitignore`**.
+One more rule for every project: its own virtual environment (`venv` or `uv`), the versions of the libraries written in a file that is in Git, and the folder `.venv` itself in `.gitignore`.
 
-**3. How Data Engineers Write Pull Requests in Agile Sprints.** A software engineer's PR screenshot shows a UI button; a **data engineer's PR description must show data proof**. When you open a PR on a real team, include four lines in the summary:
-- **Grain & Contract:** What is the primary key of the new/modified table, and did the grain change?
-- **Row & Money Reconciliation Proof:** Before vs. after row count and key metric sum (e.g., `fact_orders: 3,599 rows before -> 3,599 rows after; net_revenue_idr: Rp 1,208,770,000 -> Rp 1,208,770,000 (0.00% drift)`).
-- **Query Cost / Runtime Impact:** Bytes scanned or execution time before vs. after (e.g., `BigQuery dry-run scan dropped from 42.1 GB to 1.4 GB via date partition pruning`).
-- **Backfill & Rollback Plan:** Does merging this PR require a historical backfill (`dbt run --full-refresh` or date-range backfill), and how do we revert if downstream BI dashboards break?
+### The last door: a pull request with proof
+
+:::talk What the reviewer cannot see
+@teacher A website developer changes a button and adds a picture of it to the pull request. The reviewer looks, and it is clear.
+@ask You changed the SQL of `fact_orders`. What do you show?
+@choice A picture of the SQL in your editor | The reviewer already sees the code. What they cannot see is what it did to the numbers. Try again.
+@choice * Row count and revenue, before and after | Yes. If you only wanted to make it faster, both must be equal. If a number changed, you explain why.
+@choice Nothing, because all the tests are green | Tests check what somebody thought of. The before and after also shows what nobody thought of. Try again.
+@teacher Four lines are enough for most pull requests. Copy them from the table below.
+:::
+
+| Line | Example |
+|---|---|
+| **What is one row?** | "Still one row per order line. The key did not change." |
+| **Before and after** | "3,599 rows before, 3,599 after. Revenue Rp 1,208,770,000 before and after." |
+| **What does it cost?** | "The query reads 1.4 GB now. It was 42.1 GB." |
+| **How do we go back?** | "Revert this commit. The old days must not be loaded again." |
+
+Keep it small, too. A pull request of 100 lines is read. One of 2,000 lines gets an "OK" from somebody who did not read it.
 
 > 🛠 **Try it (5 min, terminal).** Inside any Git repo, inspect `.git/hooks/`. Even without installing third-party tools, you can create an executable `.git/hooks/pre-commit` shell script (first line `#!/bin/sh`, then `chmod +x .git/hooks/pre-commit`) that runs `git diff --cached --name-only | grep -E '\.(csv|parquet|db)$' && echo "ERROR: Do not commit data files!" && exit 1 || exit 0`. Try `git add` on a dummy `.csv` file and commit it, then do the same with a `.txt` file.
 >

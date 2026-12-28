@@ -512,26 +512,61 @@ menjalankan job dua kali tiap malam
 Sebuah job bisa sukses namun tidak menghasilkan apa-apa. Alert pada jumlah record dan usia data terbaru menangkap kegagalan sumber yang diam, yang tidak pernah terlihat oleh exit code.
 :::
 
-## @lesson Verifikasi webhook HMAC-SHA256, ekstraksi diferensial, streaming S3, dan dlt deklaratif {optional}
+## @lesson Ketika orang lain mengirim data: webhook, salinan harian, dan dlt {optional}
+Sampai sekarang **Anda** yang mengambil data. Kadang sebaliknya: perusahaan pembayaran memanggil **Anda**, atau seorang mitra menaruh salinan lengkap pelanggannya di sebuah folder setiap malam. Masing-masing punya jebakannya sendiri. Ini materi tambahan: boleh dilewati pada putaran pertama.
 
-*(Jembatan rekayasa modern opsional: Modul 2.1 membahas object storage kompatibel S3 secara mendalam, sementara pelajaran ini memperluas kemampuan dasar `ingest_lab.py` Anda ke webhook, snapshot delta, dan `dlt`.)*
+### Webhook: orang asing di depan pintu
 
-Dalam Bab 7 (*Ingestion*) buku *Fundamentals of Data Engineering* dan pipeline cloud modern (seperti workshop `dlt` pada *DataTalksClub Data Engineering Zoomcamp*), terdapat empat pola ingestion produksi yang menjembatani mekanika HTTP mentah dengan platform data enterprise:
+**Webhook** adalah alamat milik Anda yang dipanggil perusahaan lain ketika sesuatu terjadi: "pesanan 501 sudah dibayar". Tetapi alamat itu ada di internet. Siapa pun bisa mengirim "pesanan 501 sudah dibayar", termasuk pencuri yang tidak membayar.
 
-**1. Push Ingestion: Verifikasi Webhook `HMAC-SHA256` & Perlindungan Replay Attack.** Saat layanan Anda *menarik (pull)* data dari API, Anda berautentikasi dengan API key. Namun saat layanan eksternal (Stripe, Shopify, Midtrans, GitHub) *mendorong (push)* event ke URL webhook Anda (`POST /webhooks/orders`), siapa pun di internet bisa mengirim request POST palsu yang berpura-pura menjadi pesanan lunas. Penerima webhook produksi wajib memverifikasi tiga hal sebelum menerima payload:
-1. **Tanda Tangan Kriptografis (`HMAC-SHA256`):** Hitung `expected = "sha256=" + hmac.new(secret.encode(), f"{timestamp}.{raw_body}".encode(), hashlib.sha256).hexdigest()`.
-2. **Perbandingan Waktu-Konstan (`hmac.compare_digest`):** Jangan gunakan `signature == expected` (yang membocorkan informasi waktu byte demi byte); selalu gunakan `hmac.compare_digest(signature, expected)`.
-3. **Pemeriksaan Jendela Waktu Replay:** Tolak webhook mana pun yang `timestamp`-nya berselisih lebih dari `300 detik` (5 menit) dari waktu server saat ini, sehingga penyerang yang menyadap paket valid tidak dapat memutarnya ulang keesokan harinya.
+Karena itu kedua pihak berbagi sebuah rahasia. Pengirim mencampur pesan dengan rahasia itu dan menambahkan hasilnya, yaitu **signature** (dibuat dengan **HMAC**). Anda melakukan hitungan yang sama. Kalau hasilnya sama, pengirim tahu rahasianya dan tidak ada yang mengubah pesannya. Periksa tiga hal, dalam urutan ini:
 
-**2. Ekstraksi Snapshot vs. Diferensial (Differential Extraction).** Banyak sistem mitra tidak menyediakan aliran perubahan (CDC), melainkan hanya mengirim dump penuh harian (`customers_2026_02_02.json`). Memuat ulang seluruh snapshot setiap hari memboroskan storage warehouse dan menyembunyikan baris mana yang benar-benar berubah. **Differential extractor** membandingkan snapshot hari ini dengan state kemarin berdasarkan primary key (`id`) dan hanya mengeluarkan selisih murninya:
-- **`inserts`:** Kunci yang ada hari ini tetapi belum ada kemarin.
-- **`updates`:** Kunci yang ada di kedua hari tetapi isi atributnya berubah.
-- **`deletes`:** Kunci yang ada kemarin tetapi hilang hari ini (sangat penting untuk mendeteksi penghapusan!).
-- **`unchanged_count`:** Kunci dengan atribut identik (dilewati agar tabel hilir tidak ditulis ulang secara sia-sia).
+1. **Apakah masih baru?** Waktu di dalam pesan boleh berbeda paling banyak 5 menit dari sekarang. Kalau tidak, seseorang bisa merekam pesan asli lalu mengirimnya lagi besok.
+2. **Apakah signature-nya benar?** Bandingkan dengan `hmac.compare_digest`, bukan `==`. Tanda `==` berhenti di huruf pertama yang salah, dan penyerang yang sabar bisa mengukurnya.
+3. **Apakah sudah pernah kita terima?** Pengirim mengulang pesan kalau jawaban Anda terlambat. Lewati `event_id` yang sudah pernah Anda terima.
 
-**3. Streaming Multipart Langsung ke Cloud Storage (`boto3` / `gcsfs`).** Di lingkungan produksi AWS atau GCP, worker ingestion jarang menulis file besar ke disk lokal container (yang bersifat sementara dan sering dibatasi 512 MB). Sebagai gantinya, mereka mengalirkan buffer langsung ke S3 atau GCS menggunakan multipart upload stream (`s3_client.upload_fileobj(file_like_stream, Bucket="kopiku-raw", Key="orders/dt=2026-02-02/part-000.parquet")`).
+### Salinan lengkap setiap hari: apa yang berubah?
 
-**4. Ingestion Python Deklaratif dengan `dlt` (`data load tool`).** Setelah Anda menguasai cara membangun cursor pagination, retry backoff, dan normalisasi skema secara manual menggunakan `urllib`, tim data modern sering menggunakan **`dlt` (`import dlt`)** di produksi untuk memangkas kode berulang sekaligus menangani normalisasi JSON bersarang, peringatan evolusi skema, dan penyimpanan state watermark inkremental secara otomatis ke DuckDB, BigQuery, Snowflake, maupun S3:
+Mitra mengirim semua 10.000 pelanggan setiap malam. Mungkin hanya 12 yang berubah. Bandingkan salinan hari ini dengan kemarin, menurut key:
+
+| Key kemarin | Key hari ini | Artinya |
+|---|---|---|
+| tidak ada | ada | **insert** |
+| ada | ada, nilai berbeda | **update** |
+| ada | ada, nilai sama | tidak perlu apa-apa |
+| ada | tidak ada | **delete** |
+
+Baris terakhir adalah yang sering dilupakan. Pelanggan yang dihapus tidak mengirim pesan. Anda hanya tahu karena seseorang **tidak ada**. Tetapi hati-hati: kalau file-nya datang setengah kosong, separuh pelanggan Anda terlihat "dihapus". Periksa jumlah barisnya sebelum percaya.
+
+:::drill python Siapa yang hilang, dan bolehkah dipercaya?
+Tulis `deleted_ids(prev, curr, max_share=0.2)`. `prev` dan `curr` adalah daftar id. Kembalikan daftar id terurut yang ada kemarin tetapi hilang hari ini. Tetapi kalau **lebih dari** `max_share` id kemarin hilang, lempar `ValueError`: kemungkinan file-nya rusak.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("deleted_ids") ## Definisikan deleted_ids(prev, curr, max_share=0.2).
+deleted_ids([1, 2, 3, 4, 5], [5, 4, 2, 1]) == [3] ## Satu dari lima hilang (20%): masuk akal.
+deleted_ids([1, 2], [2, 1, 9]) == [] ## Id baru bukan penghapusan.
+raises_error(ValueError, deleted_ids, [1, 2, 3, 4, 5], [1]) ## Empat dari lima hilang: berhenti, jangan hapus.
+deleted_ids([], [1]) == [] ## Hari pertama: tidak ada yang bisa hilang.
+@hint
+`gone = sorted(set(prev) - set(curr))`. Bandingkan `len(gone)` dengan `max_share * len(set(prev))`.
+@solution
+def deleted_ids(prev, curr, max_share=0.2):
+    before = set(prev)
+    gone = sorted(before - set(curr))
+    if len(gone) > max_share * len(before):
+        raise ValueError(f"{len(gone)} of {len(before)} ids are missing")
+    return gone
+:::
+
+### File besar: jangan diparkir di disk kecil
+
+Job di cloud sering berjalan di mesin dengan disk kecil yang dibuang setelahnya. Jadi file besar tidak disimpan dulu. Ia mengalir langsung dari sumber ke penyimpanan cloud, sepotong demi sepotong (di Python untuk S3: `s3_client.upload_fileobj(stream, Bucket="kopiku-raw", Key="orders/dt=2026-02-02/part-000.parquet")`).
+
+### dlt: yang Anda buat dengan tangan, dalam sepuluh baris
+
+Anda sudah menulis halaman, percobaan ulang, penanda posisi, dan merge sendiri. Banyak tim kini memakai pustaka Python untuk itu, misalnya **`dlt`** (data load tool). Karena Anda mengenal bagian-bagiannya, Anda bisa membacanya:
 
 ```python
 import dlt
@@ -549,7 +584,9 @@ pipeline = dlt.pipeline(pipeline_name="kopiku_ingest", destination="duckdb", dat
 load_info = pipeline.run(kopiku_orders_source())
 ```
 
-> 🛠 **Coba sendiri (20 menit, Python: Lab Keamanan Webhook & Ekstraksi Diferensial).** Buat file `~/practice/webhook_diff.py` dan implementasikan dua fungsi:
+`merge` dengan `primary_key` membuatnya aman dijalankan dua kali. `incremental("updated_at")` adalah penanda posisi Anda. (`paginate_orders_api` adalah fungsi yang harus Anda tulis.) Pustaka ini menghemat ketikan. Ia tidak memutuskan untuk Anda apa key-nya.
+
+> 🛠 **Coba sendiri (20 menit, Python).** Buat file `~/practice/webhook_diff.py` dan implementasikan dua fungsi:
 > 1. `verify_webhook_batch(events, secret, now_ts, tolerance_sec=300)`: setiap event di `events` adalah dict `{"event_id": str, "timestamp": int, "body": str, "signature": str}` di mana tanda tangan yang valid adalah `"sha256=" + hmac_sha256(secret, f"{timestamp}.{body}")`. Menggunakan `hmac.compare_digest`, validasi setiap event:
 >    - Jika `abs(now_ts - event["timestamp"]) > tolerance_sec`, tambahkan `{"event_id": ..., "reason": "stale_timestamp"}` ke `rejected`.
 >    - Jika tanda tangan tidak cocok, tambahkan `{"event_id": ..., "reason": "invalid_signature"}` ke `rejected`.

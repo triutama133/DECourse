@@ -1580,7 +1580,7 @@ Lihat plan-nya, bukan ukuran servernya. Fungsi pada kolom ber-index menyembunyik
 
 ### Laporan Anda membaca dua tabel yang berubah sepanjang hari, dan totalnya harus cocok. Apa yang Anda pakai?
 - [ ] Dua transaksi terpisah, satu untuk setiap tabel, yang dimulai pada detik yang sama
-- [ ] `READ COMMITTED`, karena selalu menampilkan data terbaru yang sudah di-commit
+- [ ] `READ COMMITTED`, karena selalu menampilkan data terbaru yang di-commit
 - [ ] `FOR UPDATE` pada setiap baris kedua tabel, supaya tidak ada yang bisa berjualan
 - [x] Satu transaksi `REPEATABLE READ`, supaya kedua bacaan melihat saat yang sama
 

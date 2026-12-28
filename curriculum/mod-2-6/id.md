@@ -169,6 +169,24 @@ Zone map adalah min/max setiap kolom di setiap partisi. Engine membandingkan fil
 >    `pytest labs/mod-2-6/test_lab.py -k "TestClusteringQuality or TestDistribution or TestJoinMovement" -v`
 > 5. **Indikator Sukses:** Sebanyak 13 tes lulus membuktikan bahwa join yang co-located dan replikasi dimensi kecil tidak memindahkan data lewat jaringan.
 
+:::drill python Semua menunggu node yang paling lambat
+Sebuah query selesai ketika node yang **paling lambat** selesai. Tulis `slowdown(rows_per_node)`: berapa kali lebih lama dibanding sebaran yang benar-benar rata. Yaitu angka terbesar dibagi rata-rata, dibulatkan 1 desimal.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("slowdown") ## Definisikan slowdown(rows_per_node).
+slowdown([100, 100, 100, 100]) == 1.0 ## Rata sempurna.
+slowdown([700, 100, 100, 100]) == 2.8 ## Satu node sibuk: seluruh query butuh 2,8 kali lebih lama.
+slowdown([1000, 0, 0, 0]) == 4.0 ## Semua baris di satu node: Anda membayar empat dan memakai satu.
+@hint
+`max(rows_per_node) / (sum(rows_per_node) / len(rows_per_node))`, di dalam `round(..., 1)`.
+@solution
+def slowdown(rows_per_node):
+    average = sum(rows_per_node) / len(rows_per_node)
+    return round(max(rows_per_node) / average, 1)
+:::
+
 :::ask Anda melakukan join `orders` dan `customers` pada `customer_id` di warehouse MPP. Distribusi mana yang menghindari perpindahan data lewat jaringan?
 @options
 distribusikan kedua tabel EVEN, round-robin
@@ -307,6 +325,30 @@ WHEN NOT MATCHED THEN
 > 3. Jalankan pengujian di terminal:
 >    `pytest labs/mod-2-6/test_lab.py -k TestLoadPlanning -v`
 > 4. **Indikator Sukses:** Keempat pengujian `TestLoadPlanning` berstatus `PASSED` membuktikan pembagian irisan file pemuatan optimal tanpa menimbulkan overhead file kecil.
+
+:::drill python MERGE yang boleh dijalankan dua kali
+Tulis `merge(target, batch)`. `target` adalah dictionary: id pesanan ke `(updated_at, status)`. `batch` adalah daftar `(order_id, updated_at, status)`, urutan bebas, mungkin ada ulangan. Kembalikan dictionary **baru**: pesanan baru ditambahkan, dan pesanan yang sudah ada berubah hanya kalau baris batch **lebih baru**.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("merge") ## Definisikan merge(target, batch).
+merge({1: (5, "paid")}, [(2, 6, "paid")]) == {1: (5, "paid"), 2: (6, "paid")} ## Pesanan baru ditambahkan.
+merge({1: (5, "paid")}, [(1, 9, "refunded")]) == {1: (9, "refunded")} ## Baris yang lebih baru mengganti.
+merge({1: (5, "paid")}, [(1, 3, "placed")]) == {1: (5, "paid")} ## Pesan lama yang terlambat tidak mengubah apa pun.
+merge({}, [(1, 9, "refunded"), (1, 5, "paid")]) == {1: (9, "refunded")} ## Dua kali dalam satu batch: yang terbaru menang, apa pun urutannya.
+(lambda b: merge(merge({}, b), b) == merge({}, b))([(1, 5, "paid"), (2, 6, "paid")]) == True ## Menjalankannya dua kali memberi tabel yang sama.
+(lambda t: (merge(t, [(1, 9, "x")]), t)[1])({1: (5, "paid")}) == {1: (5, "paid")} ## Dictionary lama tidak berubah.
+@hint
+Mulai dengan `out = dict(target)`. Untuk setiap baris: `if order_id not in out or updated_at > out[order_id][0]`, tulis.
+@solution
+def merge(target, batch):
+    out = dict(target)
+    for order_id, updated_at, status in batch:
+        if order_id not in out or updated_at > out[order_id][0]:
+            out[order_id] = (updated_at, status)
+    return out
+:::
 
 :::ask Anda harus memuat 10 juta baris ke warehouse setiap malam. Jalur mana yang benar?
 @options
@@ -824,11 +866,12 @@ snow connection remove kopiku
 
 **Yang kini bisa Anda katakan di wawancara:** "Saya memuat file ke Snowflake dari stage dengan COPY INTO, membersihkan dan mencocokkan datanya, memakai clone untuk uji yang aman, dan memulihkan tabel yang terhapus. Saya juga memeriksa apa yang benar-benar dibuat oleh perintah CREATE, karena saya pernah mendapat jenis warehouse yang berbeda dari yang saya minta."
 
-## @lesson Konektor Python ke warehouse, hierarki peran RBAC, mart rollup BI, serta tabel eksternal vs. native {optional}
+## @lesson Memuat dari Python, siapa boleh membaca apa, dan tabel kecil untuk dashboard {optional}
+Tiga hal yang Anda lakukan di minggu-minggu pertama dengan cloud warehouse apa pun: memuat tabel dari Python, memberi akses kepada seseorang, dan membuat dashboard lambat menjadi cepat. Ini materi tambahan: boleh dilewati pada putaran pertama.
 
-Memadukan praktik produksi terbaik dari *Data Engineering 101*, *DataTalksClub Data Engineering Zoomcamp*, dan *Google Business Intelligence*, empat alur kerja praktis ini melengkapi keahlian cloud data warehouse Anda:
+### 1. Memuat tabel dari Python
 
-**1. Konektor Pemuatan Massal Python ke Cloud Warehouse (`Snowflake` & `BigQuery`).** Saat pipeline Python memuat DataFrame bersih ke cloud warehouse, jangan pernah melakukan loop baris demi baris dengan `cursor.execute("INSERT INTO ...")`. Gunakan SDK bulk loader kolumnar resmi yang mengunggah buffer Parquet/Arrow terkompresi langsung ke cloud storage dan memicu job pemuatan paralel:
+Aturan dari Modul 1.2 tetap berlaku: satu pemuatan besar, jangan pernah loop `INSERT`. Setiap warehouse punya fungsi untuk itu. Ia mengubah DataFrame Anda menjadi Parquet, menaruhnya di penyimpanan, dan menjalankan satu load job:
 
 ```python
 # --- A. SNOWFLAKE: Pemuatan Massal Arrow/Parquet via write_pandas + Query Berparameter ---
@@ -866,7 +909,11 @@ load_job = bq.load_table_from_dataframe(
 load_job.result()  # Menunggu penggantian partisi atomik selesai
 ```
 
-**2. Hierarki Role-Based Access Control (RBAC) di Cloud Warehouse.** Di Snowflake, BigQuery, dan Databricks Unity Catalog, jangan pernah memberikan izin tabel langsung ke akun pengguna individu, dan jangan pernah menjalankan pipeline sebagai `ACCOUNTADMIN` / `Project Owner`. Pisahkan **Peran Akses** (objek apa yang boleh dibaca/ditulis) dari **Peran Fungsional** (jabatan kerja):
+Perhatikan tiga hal. Program punya **pengguna sendiri** (`SVC_ELT_LOADER`) dan file kunci, bukan password Anda. Nilai di query lewat `%s`, bukan f-string, jadi tidak ada yang bisa menyelundupkan SQL. Dan `$20260202` dengan `WRITE_TRUNCATE` mengganti **satu hari**: Anda boleh menjalankannya dua kali.
+
+### 2. Beri akses ke peran, bukan ke orang
+
+Sepuluh analis butuh 40 tabel yang sama. Kalau Anda memberi hak ke setiap orang, Anda menulis 400 aturan, dan ketika seseorang keluar, satu aturan terlupa. Jadi berikan hak ke sebuah **peran (role)**, lalu berikan peran itu ke orang-orang. Ini **RBAC**, role-based access control:
 
 ```sql
 -- Pola Least-Privilege RBAC Snowflake / Warehouse:
@@ -885,9 +932,35 @@ GRANT SELECT ON FUTURE TABLES IN SCHEMA PROD_DW.MARTS TO ROLE ROLE_BI_READER;
 GRANT ROLE ROLE_BI_READER TO USER SVC_LOOKER_BI;
 ```
 
-**3. External Table vs. Native Managed Table & Mart Rollup BI.** Baik BigQuery maupun Snowflake dapat men-query file Parquet/Iceberg di bucket GCS/S3 Anda secara langsung lewat **External Table** (`CREATE EXTERNAL TABLE ... OPTIONS(format='PARQUET', uris=['gs://kopiku-lake/orders/*.parquet'])`), atau memuatnya ke dalam **Native Table**:
-- **External Table:** Nol biaya duplikasi storage di warehouse; cocok untuk arsip log dingin atau eksplorasi sesekali. Namun, perencanaan query lebih lambat dan optimasi clustering/BI Engine lebih terbatas (kecuali memakai **BigLake / tabel Iceberg**).
-- **Native Table + Mart Rollup Pra-Agregasi untuk BI:** Untuk dashboard eksekutif di Tableau atau Looker, simpan fakta atomik di tabel native terpartisi/terklaster, lalu bangun **Tabel Target Rollup** (`mart_daily_store_rollup` pada grain `(order_date, store_id, product_category)`). Mengarahkan Tableau ke rollup harian berisi 50.000 baris alih-alih tabel fakta 2 miliar baris berarti setiap filter membaca 40.000 kali lebih sedikit baris (2.000.000.000 / 50.000), dan di warehouse yang menagih per byte yang dipindai, tagihannya ikut menyusut.
+Dua kebiasaan yang penting: `FUTURE TABLES` juga mencakup tabel yang Anda buat besok. Dan tidak ada pipeline yang berjalan sebagai administrator, karena satu kesalahan di sana bisa menghapus semuanya.
+
+### 3. Tabel kecil untuk dashboard
+
+Sebuah dashboard menampilkan omzet per hari dan toko. Tabel faktanya punya 2 miliar baris. Kalau grafiknya membaca tabel itu di setiap klik, ia lambat dan Anda membayar setiap kali. Jumlahkan **sekali setiap malam** ke tabel kecil dengan satu baris per hari, toko, dan kategori, sebuah **rollup**. Dengan 50.000 baris, ia 40.000 kali lebih kecil.
+
+Harganya: rollup hanya bisa menjawab pertanyaan tentang kolomnya sendiri. Cobalah:
+
+:::drill python Bisakah tabel kecil menjawabnya?
+Tulis `pick_table(question_columns, rollups)`. `rollups` adalah dictionary: nama tabel ke `(columns, rows)`. Kembalikan nama rollup **terkecil** yang punya semua kolom dalam pertanyaan. Kalau tidak ada rollup yang punya semuanya, kembalikan `"fact_orders"`.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("pick_table") ## Definisikan pick_table(question_columns, rollups).
+pick_table(["day"], {"by_day": (["day"], 365), "by_day_shop": (["day", "shop"], 50000)}) == "by_day" ## Keduanya bisa menjawab: ambil yang lebih kecil.
+pick_table(["shop"], {"by_day": (["day"], 365), "by_day_shop": (["day", "shop"], 50000)}) == "by_day_shop" ## Hanya satu yang mengenal toko.
+pick_table(["customer"], {"by_day": (["day"], 365)}) == "fact_orders" ## Tidak ada yang mengenal pelanggan: pakai tabel besar.
+pick_table(["day"], {}) == "fact_orders" ## Tidak ada rollup sama sekali.
+@hint
+Kumpulkan `(rows, name)` untuk setiap rollup dengan `set(question_columns) <= set(columns)`, lalu ambil `min(...)`.
+@solution
+def pick_table(question_columns, rollups):
+    fits = [(rows, name) for name, (columns, rows) in rollups.items()
+            if set(question_columns) <= set(columns)]
+    return min(fits)[1] if fits else "fact_orders"
+:::
+
+**Dan file yang tetap di luar?** **External table** membuat warehouse membaca file Parquet di bucket Anda tanpa memuatnya. Itu bagus untuk log lama yang Anda buka dua kali setahun. Untuk dashboard yang dibuka setiap hari, muat datanya ke **native table**: warehouse jadi lebih mengenalnya dan membaca lebih sedikit.
 
 > 🛠 **Coba sendiri (15 menit, Python dengan DuckDB).** Buat `data/orders.csv` terlebih dahulu jika belum ada (`python3 labs/shared/shopgen.py --out data`). Muat baris `data/orders.csv` yang `total_idr`-nya hanya angka dan `order_ts`-nya lolos `TRY_CAST`, lalu buat tabel fakta yang lebih besar dengan mengulangnya 300 kali (`CROSS JOIN range(300)`), berisi `order_date`, `payment_method`, `status` (diubah ke huruf kecil dan di-trim: file-nya menulisnya dengan beberapa cara), dan `total_idr`. Bangun rollup pada grain `(order_date, payment_method, status)` dengan `count(*)` dan `sum(total_idr)`. Jawab pertanyaan dashboard "pendapatan per metode pembayaran, bukan cancelled, 10 sampai 16 Januari" dari kedua tabel, pastikan jawabannya identik, dan ukur setiap query lima kali.
 >

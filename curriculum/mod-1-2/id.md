@@ -1093,11 +1093,17 @@ menghindari penggunaan library sama sekali
 Versi persis atau berbatas membuat build bisa diulang, dan lock file membuatnya persis sama. Tanpa pin, rilis baru bisa mengubah perilaku saat Anda tidur.
 :::
 
-## @lesson I/O konkuren, pemuatan database massal, integration testing, dan pola live-coding {optional}
+## @lesson Memuat lebih cepat, dan lima pola wawancara Python {optional}
+Job Anda berjalan. Sekarang ia harus cepat, dan seseorang akan bertanya di wawancara mengapa ia cepat. Tiga ide untuk pekerjaan, lalu lima pola untuk wawancara. Ini materi tambahan: boleh dilewati pada putaran pertama.
 
-Saat Anda beralih dari skrip kecil ke pipeline produksi dan wawancara teknis, empat pola rekayasa ini membedakan Data Engineer siap kerja dari pemula:
+### Ide 1. Tunggu banyak jawaban sekaligus, tetapi dengan sopan
 
-**1. I/O Konkuren Terbatas (`ThreadPoolExecutor` + Rate Limiting).** Mengambil data dari 400 endpoint API cabang secara berurutan dengan latensi jaringan `250 ms` per panggilan memakan waktu `100 detik` hanya untuk menunggu soket. Namun, meluncurkan 400 thread sekaligus akan memicu pemblokiran `HTTP 429 Too Many Requests` seketika atau menghabiskan koneksi database. Pipeline Python produksi menggunakan **worker pool terbatas** yang dipadukan dengan **pengatur laju (rate limiter) thread-safe**:
+Anda harus meminta data 400 toko ke sebuah API. Setiap jawaban butuh 250 ms, dan hampir semuanya adalah **menunggu** (waktu tunggu ini adalah **latensi (latency)**). Satu per satu: 400 × 0,25 detik = 100 detik tanpa melakukan apa-apa.
+
+Selagi satu panggilan menunggu, yang lain sudah bisa mulai. Untuk itulah **thread** berguna. Tetapi 400 panggilan pada saat yang sama seperti 400 orang di satu loket: API menjawab `429 Too Many Requests`. Jadi Anda butuh dua batas:
+
+- **pool**: tidak pernah lebih dari, misalnya, 8 panggilan pada saat yang sama;
+- **throttle**: tidak pernah lebih dari 20 panggilan baru per detik, untuk semua thread bersama-sama.
 
 ```python
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -1126,23 +1132,44 @@ def fetch_all_bounded(endpoints: list[str], fetch_fn, max_workers: int = 8) -> l
     return results
 ```
 
-**2. Pemuatan Database Massal (Bulk Load) vs. `INSERT` Baris demi Baris.** Jangan pernah memuat 500.000 baris ke PostgreSQL atau cloud warehouse menggunakan loop `for` Python dengan `cursor.execute("INSERT ...")`. Diukur di PostgreSQL 16 dengan psycopg 3.3, memuat 100.000 baris lewat koneksi lokal butuh **34 sampai 39 detik** dengan loop `INSERT`, **2,6 detik** dengan `executemany()` (psycopg 3 mem-pipeline perintahnya), dan **0,1 detik** dengan `COPY`.
-- **PostgreSQL:** Alirkan baris langsung ke protokol `COPY ... FROM STDIN` milik PostgreSQL. Di psycopg 3: `with cur.copy("COPY stg_orders (order_id, customer_id, status, total_idr) FROM STDIN") as cp:` lalu `cp.write_row(row)` untuk setiap baris. (Kode lama memakai `cursor.copy_expert(sql, file)` dari psycopg2 untuk hal yang sama.)
-- **Cloud Warehouse:** Tulis potongan Parquet terkompresi Snappy lalu picu satu perintah bulk load (`snowflake.connector.pandas_tools.write_pandas`, BigQuery `load_table_from_uri`, atau `COPY INTO`).
+Baca dari bawah: `fetch_all_bounded` memberi pekerjaan ke 8 pekerja. Setiap pekerja memanggil `throttled_fetch`, yang lebih dulu mengambil slot waktu berikutnya. **Lock** memastikan dua pekerja tidak pernah mengambil slot yang sama. Ini masalah yang sama dengan dua kasir dan satu angka stok.
 
-**3. Unit Test vs. End-to-End ELT Integration Test.**
-- **Unit Test (`test_parse_row`):** Memanggil fungsi murni `clean_order(raw_dict)` di memori tanpa menyentuh file, jaringan, atau database (`< 1 ms` per tes).
-- **Integration Test (`test_pipeline_end_to_end`):** Menghubungkan tiruan (mock) sumber HTTP + gerbang validasi Pydantic + database sementara SQLite/DuckDB di `tmp_path`, menjalankan job dua kali berturut-turut, lalu memverifikasi bahwa: (a) baris valid masuk ke tabel target dengan total integer persis, (b) baris rusak masuk ke `quarantine.jsonl`, dan (c) eksekusi kedua menghasilkan **nol baris duplikat** (idempoten).
+### Ide 2. Beri database satu kotak besar, bukan 100.000 surat
 
-**4. 5 Pola Utama Live-Coding Python dalam Wawancara Data Engineer.** Sebagian besar wawancara Python 45 menit untuk data engineer menguji salah satu versi dari lima pola ini:
+Memuat 100.000 baris ke PostgreSQL, diukur di satu komputer (PostgreSQL 16, psycopg 3.3):
 
-| # | Pola Wawancara | Apa yang Diuji Pewawancara | Konstruksi Kunci Python |
-|---|---|---|---|
-| **1** | **Streaming `yield` Memori Konstan & Chunking** | Anda tidak memanggil `.readlines()` atau memuat file 50 GB ke dalam list di RAM. | `def stream_valid(path):` dengan `yield row` + batching `itertools.islice` |
-| **2** | **Exponential Backoff + Jitter & Atomic Checkpointing** | Hanya me-retry `429 / 5xx`, mematuhi `Retry-After`, dan menyimpan state via `os.replace`. | `delay = min(cap, base * (2 ** attempt)) * random.uniform(0.5, 1.0)` |
-| **3** | **Perataan JSON Bersarang & Deteksi Schema Drift** | Memecah `order -> items[]` menjadi baris induk/anak tanpa menghilangkan pesanan kosong, serta mendeteksi kunci baru/hilang. | Aljabar himpunan `expected_keys - actual_keys` + tuple induk/anak |
-| **4** | **Tokenisasi PII `HMAC-SHA256` Ber-Salt** | Memahami bahwa `sha256(telepon)` biasa mudah dibongkar rainbow table sehingga wajib memakai secret salt. | `hmac.new(salt.encode(), norm_email.encode(), hashlib.sha256).hexdigest()` |
-| **5** | **Sliding Window di Memori / Pembersihan/Eviction Watermark** | Menghitung agregat bergulir 5 menit pada aliran event dengan membuang timestamp kedaluwarsa agar RAM tidak bocor. | `collections.deque` atau `heapq` berdasarkan `event_ts` |
+| Cara | Waktu |
+|---|---|
+| loop `for` dengan satu `INSERT` per baris | 34–39 s |
+| `executemany()` | 2.6 s |
+| `COPY` | 0.1 s |
+
+Baris yang sama, lebih dari 300 kali lebih cepat. Di psycopg 3 bentuknya seperti ini:
+
+```text
+with cur.copy("COPY stg_orders (order_id, status, total_idr) FROM STDIN") as cp:
+    for row in rows:
+        cp.write_row(row)
+```
+
+Cloud warehouse memakai ide yang sama: tulis file Parquet, lalu jalankan **satu** load job. Jangan pernah loop `INSERT`.
+
+### Ide 3. Uji bagian kecil dan seluruh jalannya
+
+- **Unit test** memeriksa satu fungsi di memori: `clean_order({...})` memberi dictionary yang benar. Tanpa file, tanpa jaringan, kurang dari satu milidetik. Tulis banyak.
+- **Integration test** menjalankan seluruh job dengan API pura-pura dan database kecil sementara, **dua kali**. Ia memeriksa tiga hal: baris baik sampai dengan total yang benar, baris rusak ada di karantina, dan run kedua tidak menambah apa pun. Tulis beberapa saja.
+
+### Lima pola yang disukai pewawancara
+
+| # | Pertanyaannya | Yang ingin mereka lihat |
+|---|---|---|
+| 1 | "Baca file 50 GB." | `yield` satu baris setiap kali (Materi 5), bukan `.readlines()` |
+| 2 | "API kadang gagal." | coba lagi hanya untuk 429 dan 5xx, tunggu makin lama, simpan kemajuan dengan `os.replace` (Materi 6) |
+| 3 | "Sebuah pesanan berisi daftar item. Buat tabelnya." | satu baris per item, dan pesanan **tanpa** item tidak hilang |
+| 4 | "Sembunyikan nomor telepon, tetapi kami tetap harus bisa join." | hash dengan kunci rahasia (`hmac`), bukan hash biasa |
+| 5 | "Hitung event 5 menit terakhir." | simpan `deque`, buang waktu lama dari sisi kiri |
+
+Pola 4 mengejutkan banyak orang. **SHA-256** biasa dari nomor telepon terlihat rahasia, tetapi jumlah nomor telepon terbatas. Siapa pun bisa meng-hash semuanya lalu membandingkan; daftar siap pakai berisi hash seperti itu disebut **rainbow table**. Di latihan kedua di bawah, Anda melakukannya sendiri.
 
 > 🛠 **Coba sendiri (15 menit, Python).** Palsukan panggilan API dengan `def fetch(ep): time.sleep(0.25); return {"ep": ep}` dan ambil 40 endpoint dengan tiga cara: loop biasa, `fetch_all_bounded` di atas dengan 8 worker tanpa throttle, dan cara yang sama dengan throttle 20 per detik. (Beri `fetch_all_bounded` parameter `min_interval_sec` yang diteruskan ke `throttled_fetch`, sehingga `0` mematikan throttle.) Ukur masing-masing dengan `time.perf_counter()` dan pastikan ketiganya mengembalikan 40 hasil. Sebelum menjalankan, tebak ketiga waktunya hanya dari angka-angkanya.
 >
@@ -1178,13 +1205,38 @@ thread hanya bisa dimulai sepuluh sekaligus saja
 Thread membantu karena kerjanya kebanyakan menunggu, tetapi konkurensi tanpa batas memicu rate limit dan menghabiskan koneksi. Pool terbatas dengan pembatasan laju memberi sebagian besar percepatan dengan aman.
 :::
 
+:::drill python Mengapa hash biasa tidak menyembunyikan apa pun
+Seorang rekan "melindungi" nomor telepon dengan SHA-256 biasa. Tunjukkan bahwa itu tidak cukup: tulis `find_phone(secret_hash, candidates)`. Hash setiap nomor telepon di daftar `candidates` dan kembalikan yang hash-nya sama dengan `secret_hash`, atau `None`.
+@starter
+import hashlib
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("find_phone") ## Definisikan find_phone(secret_hash, candidates).
+find_phone(hashlib.sha256(b"0812003").hexdigest(), ["0812001", "0812002", "0812003"]) == "0812003" ## Nomor yang "tersembunyi" ditemukan.
+find_phone(hashlib.sha256(b"0999").hexdigest(), ["0812001"]) is None ## Tidak ada di daftar: None.
+find_phone("abc", []) is None ## Daftar kosong tidak menemukan apa pun.
+@hint
+`hashlib.sha256(phone.encode()).hexdigest()` untuk setiap nomor, di dalam loop `for`.
+@solution
+import hashlib
+def find_phone(secret_hash, candidates):
+    for phone in candidates:
+        if hashlib.sha256(phone.encode()).hexdigest() == secret_hash:
+            return phone
+    return None
+:::
+
+Dengan `hmac` dan kunci rahasia, penyerang juga butuh kuncinya. Karena itu hash dengan **salt** atau kunci adalah jawabannya, dan karena itu kuncinya tidak pernah masuk ke Git.
+
 ## @part Bekerja dalam tim
 
-## @lesson Pre-commit hook, virtual environment, dan pull request tim data Agile {optional}
+## @lesson Pemeriksaan sebelum setiap commit, dan pull request yang menunjukkan bukti {optional}
+Di sebuah tim, perubahan Anda melewati empat pintu sebelum sampai ke `main`: pemeriksaan di komputer Anda sendiri, branch Anda, pemeriksaan otomatis di GitHub (**CI**, misalnya dengan GitHub Actions), dan rekan yang membacanya. Materi ini tentang pintu pertama dan pintu terakhir. Ini materi tambahan: boleh dilewati pada putaran pertama.
 
-Di tim data engineering sesungguhnya, Anda hampir tidak pernah bekerja sendirian langsung di branch `main`. Setiap perubahan dibuat di branch fitur (`git switch -c feat/add-store-scd2`), melewati **pre-commit hook** otomatis di laptop, diuji oleh **GitHub Actions CI**, lalu ditinjau rekan setim lewat **Pull Request (PR)**.
+### Pintu pertama: pemeriksaan sebelum setiap commit
 
-**1. Pre-Commit Hook Otomatis (`.pre-commit-config.yaml`).** Menunggu sampai kode di-push ke GitHub baru menyadari bahwa Anda tidak sengaja men-commit file CSV 200 MB, meninggalkan private key API, atau merusak format Python sangat membuang waktu tim. Framework `pre-commit` menjalankan pemeriksaan lokal cepat *sebelum* `git commit` diizinkan berhasil:
+Anda baru saja meng-commit file 200 MB, atau sebuah password. Di GitHub ia ada di riwayat, dan orang lain mungkin sudah menyalinnya. Jauh lebih murah kalau Anda dihentikan **sebelum** commit. Alat `pre-commit` melakukannya. Anda menulis pemeriksaannya di satu file:
 
 ```yaml
 # .pre-commit-config.yaml: berjalan otomatis setiap kali `git commit` dijalankan
@@ -1207,15 +1259,29 @@ repos:
       - id: ruff-format                # Formatter Python deterministik (pengganti black)
 ```
 
-Begitu Anda menjalankan `pip install pre-commit && pre-commit install`, Git menjalankan ketujuh pemeriksaan itu secara otomatis pada setiap commit, dan commit berhenti jika salah satunya gagal.
+Lalu, sekali per proyek: `pip install pre-commit && pre-commit install`. Mulai sekarang Git menjalankan tujuh pemeriksaan ini di setiap commit. Kalau satu gagal, tidak ada commit, dan Anda memperbaikinya dalam satu menit.
 
-**2. Isolasi Environment Modern (`venv` dan `uv`).** Baik tim Anda memakai `python3 -m venv .venv` standar dengan `requirements.txt` maupun `pyproject.toml` modern dengan `uv` (`uv venv && uv pip sync`), aturannya tetap satu: **satu proyek, satu virtual environment terisolasi, versi paket terkunci di-commit ke Git, dan folder `.venv/` wajib masuk `.gitignore`**.
+Satu aturan lagi untuk setiap proyek: virtual environment-nya sendiri (`venv` atau `uv`), versi pustaka tertulis di file yang ada di Git, dan folder `.venv` sendiri di `.gitignore`.
 
-**3. Cara Data Engineer Menulis Pull Request (PR) dalam Sprint Agile.** Jika PR software engineer menampilkan tangkapan layar tombol UI, **deskripsi PR seorang data engineer wajib menampilkan bukti rekonsiliasi data**. Saat membuka PR di tim produksi, selalu cantumkan empat poin ini:
-- **Grain & Kontrak:** Apa primary key dari tabel baru/yang diubah, dan apakah grain-nya berubah?
-- **Bukti Rekonsiliasi Baris & Uang:** Jumlah baris dan total metrik utama sebelum vs. sesudah perubahan (contoh: `fact_orders: 3.599 baris sebelum -> 3.599 baris sesudah; net_revenue_idr: Rp 1.208.770.000 -> Rp 1.208.770.000 (selisih 0,00%)`).
-- **Dampak Biaya / Waktu Eksekusi Query:** Byte yang dipindai atau durasi jalan sebelum vs. sesudah (contoh: `BigQuery dry-run turun dari 42,1 GB ke 1,4 GB berkat partition pruning tanggal`).
-- **Rencana Backfill & Rollback:** Apakah merge PR ini membutuhkan backfill historis (`dbt run --full-refresh` atau backfill rentang tanggal), dan bagaimana cara memulihkannya jika dashboard BI hilir terdampak?
+### Pintu terakhir: pull request dengan bukti
+
+:::talk Yang tidak bisa dilihat peninjau
+@teacher Seorang pengembang web mengubah tombol dan menambahkan gambarnya di pull request. Peninjau melihatnya, dan semuanya jelas.
+@ask Anda mengubah SQL `fact_orders`. Apa yang Anda tunjukkan?
+@choice Gambar SQL-nya di editor Anda | Peninjau sudah melihat kodenya. Yang tidak bisa mereka lihat adalah akibatnya pada angka. Coba lagi.
+@choice * Jumlah baris dan omzet, sebelum dan sesudah | Ya. Kalau Anda hanya ingin membuatnya lebih cepat, keduanya harus sama. Kalau sebuah angka berubah, Anda jelaskan mengapa.
+@choice Tidak ada, karena semua tes hijau | Tes memeriksa apa yang terpikirkan. Sebelum dan sesudah juga menunjukkan apa yang tidak terpikirkan. Coba lagi.
+@teacher Empat baris cukup untuk sebagian besar pull request. Salin dari tabel di bawah.
+:::
+
+| Baris | Contoh |
+|---|---|
+| **Satu baris itu apa?** | "Tetap satu baris per item pesanan. Key tidak berubah." |
+| **Sebelum dan sesudah** | "3.599 baris sebelum, 3.599 sesudah. Omzet Rp 1.208.770.000 sebelum dan sesudah." |
+| **Berapa biayanya?** | "Query sekarang membaca 1,4 GB. Sebelumnya 42,1 GB." |
+| **Bagaimana kita kembali?** | "Revert commit ini. Hari-hari lama tidak perlu dimuat ulang." |
+
+Buatlah juga kecil. Pull request 100 baris akan dibaca. Yang 2.000 baris mendapat "OK" dari orang yang tidak membacanya.
 
 > 🛠 **Coba sendiri (5 menit, terminal).** Di dalam repositori Git mana pun, lihat isi folder `.git/hooks/`. Tanpa pustaka tambahan sekalipun, Anda dapat membuat skrip shell `.git/hooks/pre-commit` (baris pertama `#!/bin/sh`, lalu `chmod +x .git/hooks/pre-commit`) berisi `git diff --cached --name-only | grep -E '\.(csv|parquet|db)$' && echo "ERROR: Jangan commit file data!" && exit 1 || exit 0`. Coba `git add` sebuah file `.csv` contoh lalu commit, kemudian lakukan hal yang sama dengan file `.txt`.
 >
@@ -1528,7 +1594,7 @@ Jangan pernah mengubah error menjadi nilai hilang tanpa menghitungnya. Koersi se
 - [ ] Jalankan `git push --force`, karena komputer Anda punya versi file yang paling baru
 - [ ] Hapus foldernya, clone proyeknya lagi, lalu tulis perubahan Anda untuk kedua kalinya
 - [x] Jalankan `git pull --rebase`, perbaiki konflik kalau ada, lalu jalankan push sekali lagi
-- [ ] Tunggu sampai orang lain selesai bekerja, karena setelah itu push Anda akan diterima
+- [ ] Tunggu sampai orang lain selesai bekerja, karena setelah itu push Anda pasti akan diterima
 
 > Seseorang sudah push sebelum Anda, jadi GitHub punya commit yang belum Anda punya. Pull dengan rebase menaruh commit Anda di atas commit mereka. Push paksa akan menghapus pekerjaan mereka dari branch bersama.
 

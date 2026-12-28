@@ -368,17 +368,24 @@ Kafka langsung menghapus event yang berlebih
 Setiap detik backlog bertambah 2.000 event. Kafka menyimpan rekamannya, jadi awalnya tidak ada yang hilang, tetapi hasil makin tertinggal dari waktu nyata. Pantau lag dan durasi batch serta tambah kapasitas sebelum jadi masalah.
 :::
 
-## @lesson Lambda vs. Kappa vs. unified lakehouse, PyFlink & Redpanda, stream join, dan real-time OLAP (Pinot, ClickHouse, Druid) {optional}
+## @lesson Satu kode atau dua, menggabungkan dua stream, dan database untuk layar langsung {optional}
+Anda sudah mengenal window, watermark, dan state. Empat topik ini dibangun di atasnya, dan pewawancara menyukainya. Ini materi tambahan: boleh dilewati pada putaran pertama.
 
-Memperluas Bab 7 dan 8 (ingestion, serta query termasuk streaming) dari *Fundamentals of Data Engineering* serta Modul 6 *DataTalksClub Data Engineering Zoomcamp*, empat arsitektur streaming produksi ini sangat sering muncul dalam wawancara system design dan platform berlatensi rendah:
+### Dua kode, atau satu?
 
-**1. Evolusi Arsitektur Streaming: Lambda → Kappa → Unified Lakehouse.**
-- **Arsitektur Lambda (2011):** Menjalankan dua basis kode terpisah secara paralel, **Batch Layer** (Hadoop/Spark malam hari untuk akurasi penuh) dan **Speed Layer** (Storm/Flink untuk latensi rendah perkiraan), yang digabungkan di lapisan serving. *Kelemahan fatal:* Memelihara logika bisnis yang sama di dua framework berbeda selalu memicu selisih angka.
-- **Arsitektur Kappa (2014):** Menghapus kode batch dengan menjadikan **log Kafka append-only** sebagai satu-satunya sumber kebenaran; untuk menghitung ulang logika historis, Anda memutar ulang konsumen streaming dari offset `0`. *Keterbatasan:* Memutar ulang event 2 tahun dari Kafka memakan waktu berhari-hari dan kurang efisien untuk query SQL ad-hoc.
-- **Unified Lakehouse Streaming (Standar Modern):** Satu basis kode (Spark Structured Streaming / Delta Live Tables / **PyFlink**) membaca dari **Kafka / Redpanda** lalu menulis checkpoint inkremental ke tabel **Apache Iceberg / Delta Lake** di S3/GCS, menyatukan streaming sub-menit dengan backfill kolumnar skala petabyte.
+Sebuah perusahaan ingin angka sekarang **dan** angka yang tepat benar. Tiga jawaban ditemukan, satu per satu:
 
-**2. Event Streaming Lokal & Produksi dengan `Redpanda` dan `PyFlink` (Flink SQL).**
-Dalam pengembangan lokal dan CI (seperti di *Data Engineering Zoomcamp*), menyalakan klaster JVM Apache Kafka penuh cukup berat. **Redpanda** adalah broker yang kompatibel dengan API Kafka dan ditulis dalam C++: satu container, tanpa JVM dan tanpa ZooKeeper, dan klien Kafka seperti `confluent-kafka` serta konektor Kafka milik Flink bisa memakainya tanpa diubah. Saat dipadukan dengan **PyFlink Table API / Flink SQL**, Anda dapat mendeklarasikan tumbling window berbasis event-time beserta watermark langsung dalam SQL:
+| Nama | Ide | Masalah |
+|---|---|---|
+| **Arsitektur Lambda** | job cepat untuk sekarang, dan job malam terpisah yang tepat | aturan yang sama ditulis dua kali, dan suatu hari keduanya berbeda |
+| **Arsitektur Kappa** | hanya stream; untuk memperbaiki masa lalu, baca log lagi dari awal | membaca ulang dua tahun event butuh waktu sangat lama |
+| **Lakehouse** | satu kode menulis ke tabel Iceberg atau Delta; job langsung dan perbaikan memakai tabel yang sama | lebih banyak yang harus dirawat daripada satu job malam |
+
+Di wawancara, jangan bilang salah satunya "terbaik". Katakan masalah apa yang diselesaikan masing-masing, dan bahwa job malam saja sudah benar kalau tidak ada yang butuh angka langsung.
+
+### Sebuah window, ditulis dalam SQL
+
+Flink membuat Anda bisa menulis job stream dalam SQL. **Redpanda** di contoh ini adalah program yang berbicara bahasa yang sama dengan Kafka, tetapi berjalan sebagai satu container kecil, praktis di laptop. Anda tidak perlu menjalankannya. Temukan tiga hal yang sudah Anda kenal: watermark, ukuran window, dan pengelompokannya.
 
 ```python
 # PyFlink Table API / Flink SQL: Tumbling Window Event-Time 5 Menit dengan Watermark 30 Detik
@@ -416,16 +423,45 @@ t_env.execute_sql("""
 """)
 ```
 
-**3. Stream-to-Table Lookup Join vs. Stream-to-Stream Interval Join.**
-- **Stream-to-Table Join (Pengayaan):** Menggabungkan aliran langsung `orders` dengan tabel dimensi `dim_store`. Yang disimpan job adalah **tabelnya** (di memori atau broadcast state). Setiap order mencari tokonya satu kali lalu lanjut, jadi stream-nya sendiri tidak perlu di-buffer.
-- **Stream-to-Stream Interval Join:** Menggabungkan aliran langsung `ad_impressions` dengan aliran langsung `ad_clicks` yang bisa datang hingga 30 menit kemudian. **Kedua stream wajib disimpan di state RocksDB**, dan Anda **wajib** menetapkan batas interval waktu eksplisit (`ON click.imp_id = imp.imp_id AND click.ts BETWEEN imp.ts AND imp.ts + INTERVAL '30' MINUTE`) ditambah watermark pada *kedua* stream; jika tidak, Flink/Spark harus menyimpan seluruh impresi selamanya di RAM hingga crash karena Out-Of-Memory (OOM)!
+### Menggabungkan sebuah stream
 
-**4. Mesin Serving Real-Time OLAP (`ClickHouse`, `Apache Pinot`, `Apache Druid`, `StarRocks`).**
-Ketika aplikasi pengguna langsung (seperti peta harga lonjakan/surge pricing langsung atau analitik merchant) membutuhkan **5.000 query konkuren per detik dengan latensi p95 `< 100 ms`** di atas aliran Kafka segar, cloud warehouse tradisional (BigQuery / Snowflake, yang dirancang untuk pemindaian analitik `1–10 detik`) terlalu lambat dan mahal. Database Real-Time OLAP (**ClickHouse**, **Apache Pinot**, **Apache Druid**) menarik data langsung dari topik Kafka, memelihara indeks primer renggang terurut / indeks star-tree rollup, dan menyajikan agregasi di bawah 100 milidetik pada konkurensi tinggi.
+- **Dengan tabel** (pesanan dengan daftar toko). Mudah. Job menyimpan daftar kecil itu di memori. Setiap pesanan mencari tokonya lalu lewat.
+- **Dengan stream lain** (iklan yang ditampilkan, dengan klik). Lebih sulit. Kliknya datang beberapa menit kemudian, jadi job harus **mengingat** setiap iklan sampai saat itu. Berapa lama? Kalau Anda tidak mengatakannya, ia mengingat selamanya, dan suatu malam memorinya penuh. Jadi Anda harus selalu memberi waktu: "klik dihitung dalam 30 menit".
+
+:::drill python Melupakan tepat waktu
+Tulis `forget_old(shown, now, minutes)`. `shown` adalah dictionary: id iklan ke menit saat ditampilkan. Kembalikan dictionary **baru** yang hanya berisi iklan yang umurnya paling banyak `minutes` pada saat `now`.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("forget_old") ## Definisikan forget_old(shown, now, minutes).
+forget_old({"a": 0, "b": 20, "c": 45}, 50, 30) == {"b": 20, "c": 45} ## Iklan a berumur 50 menit: dibuang.
+forget_old({"a": 20}, 50, 30) == {"a": 20} ## Tepat 30 menit masih dihitung.
+forget_old({}, 50, 30) == {} ## Tidak ada yang diingat.
+(lambda d: (forget_old(d, 100, 30), d)[1])({"a": 0}) == {"a": 0} ## Dictionary lama tidak berubah.
+@hint
+Dictionary comprehension: `{ad: t for ad, t in shown.items() if now - t <= minutes}`
+@solution
+def forget_old(shown, now, minutes):
+    return {ad: t for ad, t in shown.items() if now - t <= minutes}
+:::
+
+### Database untuk layar langsung
+
+Warehouse dibuat untuk sedikit orang dengan pertanyaan besar. Aplikasi yang menampilkan angka langsung ke **setiap pemilik toko** punya ribuan orang dengan pertanyaan kecil, dan masing-masing ingin jawabannya dalam sekejap. Untuk itu ada database seperti **ClickHouse**, **Apache Pinot**, dan **Apache Druid** (kelompoknya disebut **real-time OLAP**). Mereka membaca langsung dari Kafka dan menyimpan data terurut, jadi pertanyaan kecil hanya menyentuh sedikit data. Pakailah kalau pelanggan yang melihat angkanya, bukan untuk laporan internal.
 
 > 🛠 **Coba sendiri (15 menit, Python).** Simulasikan stream join impression-click tanpa Flink. Dengan `random.seed(42)`, buat 20.000 impression, satu setiap setengah detik, dan beri 10% di antaranya sebuah klik antara 1 dan 1.800 detik kemudian; urutkan semua event menurut waktu. Proses berurutan, simpan impression dalam dict, dan hitung kecocokan ketika sebuah klik menemukan impression-nya yang umurnya tidak lebih dari 30 menit. Jalankan dua kali: sekali menyimpan setiap impression selamanya, sekali lagi juga membuang impression yang lebih tua dari 30 menit sebelum setiap event (batas waktu plus watermark). Catat jumlah impression terbanyak yang ditahan di state.
 >
 > **Seharusnya Anda melihat:** kedua run mencocokkan jumlah klik yang sama (sekitar 2.000; milik kami `1999`, dan milik Anda akan sedikit berbeda, karena bergantung pada urutan Anda mengundi angka acak). Tanpa batas, state memuncak di `20000` impression dan masih `20000` di akhir: ia terus tumbuh selama stream berjalan. Dengan batas, ia tidak pernah menahan lebih dari `3601` (impression selama 30 menit, angka yang pasti: 2 per detik selama 1.800 detik, ditambah satu) dan berakhir di beberapa ratus (`404` pada run kami, tergantung event terakhir). Stream sungguhan berjalan berbulan-bulan, jadi hanya versi kedua yang bertahan. Diukur dengan Python 3.14.
+
+:::ask Sebuah job stream menggabungkan iklan dengan klik. Ia berjalan baik selama seminggu, lalu berhenti dengan "out of memory". Apa yang terlupa?
+@options
+broker Kafka kedua untuk membagi semua pesannya
+* batas waktu agar sebuah iklan bisa dilupakan
+index pada id iklan, agar lebih cepat ditemukan
+@why
+Tanpa batas, job menyimpan setiap iklan selamanya, siapa tahu kliknya masih datang. Batas waktu di dalam join, bersama watermark di kedua stream, membuatnya bisa membuang iklan lama.
+:::
 
 ## @lab Lab: memodelkan watermark, lalu memverifikasinya terhadap Spark nyata
 Lab ini terdiri dari dua bagian yang saling melengkapi: Bagian A membangun model logika windowing dan watermark dalam Python murni hingga mereproduksi tabel perilaku modul secara presisi. Bagian B membangun job nyata Apache Spark Structured Streaming yang memproses file micro-batch, membuktikan bahwa **hasil emisi window Spark identik 100% dengan prediksi model Anda**, memverifikasi pemulihan dari checkpoint, serta membuktikan pembuangan event yang benar-benar terlambat.

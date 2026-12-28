@@ -144,6 +144,30 @@ Practical consequences:
 - **Row group and file size.** Row groups of roughly 100,000 to a few million rows balance skipping granularity against metadata overhead. Files of roughly 100 MB to 1 GB are a good target. Thousands of tiny files are slow (each needs an open, a footer read, and bookkeeping); this is the **small files problem**, fixed by compaction (Module 2.2).
 - **Parquet files are immutable.** You cannot change one row in place; you rewrite the file. Table formats (Module 2.2) build safe updates on top of this.
 
+:::drill python Why a sorted column becomes tiny
+Parquet writes a value that repeats only once, together with how often it repeats (run-length encoding). Write `run_length(values)`: return a list of `(value, count)` for neighbours that are equal.
+@starter
+# write your function below this line
+
+@check
+defines("run_length") ## Define run_length(values).
+run_length(["paid", "paid", "paid", "sent"]) == [("paid", 3), ("sent", 1)] ## Four values become two pairs.
+run_length(["paid", "sent", "paid", "sent"]) == [("paid", 1), ("sent", 1), ("paid", 1), ("sent", 1)] ## The same kind of values, mixed: nothing is saved. That is why sorting helps.
+run_length([7] * 1000) == [(7, 1000)] ## A thousand values, one pair.
+run_length([]) == [] ## Nothing in, nothing out.
+@hint
+Keep a list `out`. If the last pair has the same value, replace it with a count one higher; otherwise append `(value, 1)`.
+@solution
+def run_length(values):
+    out = []
+    for v in values:
+        if out and out[-1][0] == v:
+            out[-1] = (v, out[-1][1] + 1)
+        else:
+            out.append((v, 1))
+    return out
+:::
+
 :::ask A Parquet file has 3 row groups. The footer says `total` is 0 to 100 in group 0, 100 to 200 in group 1 and 200 to 300 in group 2. You query `WHERE total > 250`. How many row groups must the engine read?
 @options
 all three groups, to be sure
@@ -387,31 +411,65 @@ switch to a larger 128-bit floating point
 Binary floats cannot represent most decimal fractions exactly, so errors creep in. Integers in the smallest currency unit, or DECIMAL, are exact.
 :::
 
-## @lesson Serialization & compression matrix (Appendix A) and NoSQL storage internals (LSM-Tree vs. B-Tree) {optional}
+## @lesson Which file format when, and why Cassandra writes so fast {optional}
+Two questions that come back in every design meeting: "Which file format do we use here?" and "Why does that database write so fast, and read slower?" This is an extra lesson: you can skip it on your first pass.
 
-*(Optional synthesis: this reference bridges file formats you use here with the `B+Tree` database indexes from Modules 0.3/1.3 and the write-optimized `LSM-Tree` storage engines behind Module 1.7's wide-column stores.)*
+### Question 1. Which format?
 
-Two storage questions appear repeatedly in both production architecture reviews (Reis & Housley Chapter 6 & Appendix A) and senior data engineering interviews: **(1) Which file format and compression codec should we pick for each stage of the pipeline?** and **(2) How do NoSQL storage engines (`LSM-Tree`) differ from relational databases (`B+Tree`) when we ingest from or serve to them?**
+Turning data in memory into bytes for a file or a network is called **serialization**. Ask one thing first: will the reader want **a few columns of many rows**, or **whole rows, one by one**?
 
-**1. The Serialization & Compression Trade-Off Matrix (Reis & Housley Appendix A).**
+| Format | Stored by | Use it for |
+|---|---|---|
+| **Parquet** | column | analysis: the normal choice for a lake or warehouse |
+| **ORC** | column | the same, in older Hive systems |
+| **Avro** | row | messages in Kafka, where a schema changes over time |
+| **Protobuf** | row | small, fast messages between programs |
+| **Arrow** | column, in memory | passing a table from one tool to another without copying it |
+| **CSV, JSONL** | row, as text | what others send you; turn it into Parquet early |
 
-| Format | Layout | Schema Evolution | Compression & Splittability | Best Production Use Case |
-|---|---|---|---|---|
-| **Apache Parquet** | **Columnar** (Row Groups → Column Chunks → Pages + Footer stats) | Good (add/drop columns; ID-based in Iceberg/Delta) | High (`4×–10×` via Dictionary + RLE + Bit-packing + **Zstd / Snappy**). Splittable per row group. | **Default analytical lakehouse & warehouse storage** (`S3/GCS`, Spark, DuckDB, Polars, BigQuery, Snowflake). |
-| **Apache ORC** | **Columnar** (Stripes + Index/Data/Footer) | Good | Very high compression with **Zstd / Zlib**. Splittable per stripe. | Hive / Trino / Presto heavy analytical clusters. |
-| **Apache Avro** | **Row-based** binary (JSON schema in file header) | **Best-in-class** (full reader/writer schema resolution in Schema Registry) | Splittable block markers; pairs with **Snappy / Deflate**. | **Kafka streaming event payloads**, CDC logs, and write-heavy landing zones where full rows are read together. |
-| **Protocol Buffers (Protobuf)** | **Row-based** binary (numbered field tags `1, 2, 3`) | **Best-in-class** (backward/forward safe by field tag ID) | Very compact wire payload; requires framing for file splits. | **gRPC microservices, mobile telemetry, and high-throughput Kafka topics**. |
-| **Apache Arrow (IPC / Feather)** | **Columnar in-memory** (zero-copy byte buffers) | Exact in-memory type specification | Optional **LZ4 / Zstd** framing for fast wire transfer. | **Zero-copy in-memory exchange** between Python, Polars, DuckDB, Spark Pandas UDFs, and Flight RPC. |
-| **CSV / JSONL** | **Row-based text** | None (untyped text, silent drift) | Only splittable if uncompressed or block-compressed (`bzip2`); **Gzip CSV is NOT splittable**! | Human-readable exchange or raw third-party API landing prior to Bronze Parquet conversion. |
+**And the compression?** **Zstd** is a good first choice for Parquet: small and quick to read. **Snappy** is a little bigger and very light for the CPU. One trap is worth remembering: a big `.csv.gz` **cannot be split**. A hundred computers wait while one of them unpacks it from the start. Many smaller files, or Parquet, solve this.
 
-*Compression Codec Rule of Thumb:* Prefer **Zstandard (`Zstd`)** for cold/warm Parquet data lakes (better compression ratio *and* faster decompression than Gzip) and **Snappy** or **LZ4** for hot streaming/shuffle intermediate buffers where ultra-low CPU latency matters most. Never store multi-gigabyte CSV files as a single `.csv.gz` file on S3/GCS: because **Gzip is not splittable**, a 100-core Spark or DuckDB engine is forced to assign the entire file to **1 single CPU core**!
+:::ask A partner sends one file `orders.csv.gz` of 40 GB. Your cluster has 100 cores, but only one of them works. Why?
+@options
+a cluster can read only Parquet in parallel
+* gzip can only be unpacked from the beginning
+40 GB is too small to share between the cores
+@why
+To know what is in the middle of a gzip file, you must unpack everything before it. So one core does all the work. Plain CSV can be cut in pieces, and Parquet is made of row groups that are compressed one by one.
+:::
 
-**2. Relational `B+Tree` vs. NoSQL `LSM-Tree` (Log-Structured Merge-Tree) Storage Internals.** When you ingest operational data into a warehouse, you regularly pull from NoSQL systems (**MongoDB** document stores, **DynamoDB / Redis** key-value stores, **Cassandra / Bigtable** wide-column stores):
+### Question 2. Why do some databases write so fast?
 
-| Storage Engine | Used By | Write Path | Read Path | Data Engineering Impact (Ingestion & Serving) |
-|---|---|---|---|---|
-| **B+Tree** (Page-oriented, in-place page updates + WAL) | PostgreSQL, MySQL, SQL Server, Oracle | Appends to the **WAL** (Write-Ahead Log, an append-only durability log written before data pages change), then modifies fixed-size `8 KB / 16 KB` B-Tree pages in place (causes random disk I/O on heavy writes). | **Fast O(log N) point & range reads** down balanced tree pointers. | Ingest via **WAL Change Data Capture (Debezium)** rather than polling `SELECT *`, so you don't contend with OLTP page locks. |
-| **LSM-Tree** (Append-only MemTable → immutable SSTables + Compaction) | Cassandra, RocksDB, Bigtable, HBase, ScyllaDB | Appends to WAL + in-memory sorted **MemTable**; flushes sequentially to immutable on-disk **SSTables (Sorted String Tables)**; background **Compaction** merges SSTables. | Checks MemTable + checks SSTables using **Bloom Filters** (which tell you in O(1) if a key is *not* in an SSTable). | **Ultra-fast write throughput** for IoT telemetry and online feature stores. Ingest downstream via **DynamoDB Streams / MongoDB Change Streams** into Bronze Parquet. |
+Think of two ways to keep a phone book on paper.
+
+- **The tidy book (B-tree: PostgreSQL, MySQL).** Every new name goes to its right place at once. Writing is slower, because you must find the page. Reading is fast: one look, one place.
+- **The stack of notes (LSM-tree: Cassandra, RocksDB, Bigtable).** You write each new name on the top note. When it is full, you put the sorted note on the stack and never change it again. Writing is very fast. Reading is more work: look at the top note, then the next, then the next. In quiet hours you merge old notes into one (**compaction**).
+
+The top note is called the **MemTable** (in memory), the finished notes are **SSTables** (files). A small helper, the **Bloom filter**, can say "this name is surely **not** in this note", so most notes are never opened.
+
+:::drill python Read from a stack of notes
+Write `read_key(memtable, sstables, key)`. `memtable` is a dictionary, `sstables` is a list of dictionaries, the **newest first**. Return the newest value of `key`, or `None` when nobody has it.
+@starter
+# write your function below this line
+
+@check
+defines("read_key") ## Define read_key(memtable, sstables, key).
+read_key({"ani": 3}, [{"ani": 2}, {"ani": 1}], "ani") == 3 ## The memory holds the newest value.
+read_key({}, [{"budi": 7}, {"ani": 1, "budi": 5}], "budi") == 7 ## The newest file wins, the old value is only covered.
+read_key({}, [{"budi": 7}, {"ani": 1}], "ani") == 1 ## Sometimes you must look in the oldest file.
+read_key({"ani": 0}, [{"ani": 9}], "ani") == 0 ## The value 0 is a value too.
+read_key({}, [], "ani") is None ## Nothing written yet.
+@hint
+Loop over `[memtable] + sstables` and return at the first one where `key in table`.
+@solution
+def read_key(memtable, sstables, key):
+    for table in [memtable] + sstables:
+        if key in table:
+            return table[key]
+    return None
+:::
+
+**For your pipeline:** do not copy such databases with a big `SELECT *` during the day. Both kinds first write every change to a log, and you can read the log instead: change data capture, in Module 3.2.
 
 > 🛠 **Try it (15 min, Python with `pandas` and `pyarrow`).** Read `data/orders.csv` as text, keep the rows whose `total_idr` is all digits and make `order_id`, `customer_id` and `total_idr` integers, then repeat the rows 30 times. Write the same table six ways: CSV, gzipped CSV, and Parquet with `compression=` `"none"`, `"snappy"`, `"gzip"` and `"zstd"` (`pyarrow.parquet.write_table`). Compare the file sizes, and before you look, guess the order.
 >

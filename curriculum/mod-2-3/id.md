@@ -482,22 +482,26 @@ run gagal karena kota sudah berubah
 Snapshot membangun riwayat Type 2: versi sebelumnya tetap ada dengan waktu berakhir, dan versi baru dimulai. Menimpa akan menghilangkan fakta bahwa pelanggan pernah tinggal di Jakarta.
 :::
 
-## @lesson dbt produksi di cloud warehouse: strategi inkremental, unit test, kontrak model, dan Slim CI {optional}
+## @lesson dbt di perusahaan besar: bangun ulang hanya yang berubah {optional}
+Proyek dbt Anda punya beberapa model dan berjalan dalam hitungan detik. Di tempat kerja mungkin ada 300 model di atas data terabyte, dan setiap run berbiaya. Tiga kebiasaan membuatnya cepat, murah, dan aman. Ini materi tambahan: boleh dilewati pada putaran pertama.
 
-Pada hari pertama Anda bergabung dengan tim Analytics Engineering atau Data Engineering modern, Anda jarang menjalankan `dbt build` pada file lokal kecil; Anda akan membuka repositori dbt berisi 300 model yang terhubung ke **BigQuery, Snowflake, atau Databricks**. Empat praktik dbt produksi ini mencegah pembengkakan tagihan cloud dan rusaknya tabel mart hilir:
+### Kebiasaan 1. Pilih cara baris baru masuk
 
-**1. Strategi Inkremental Spesifik Cloud (`merge` vs. `insert_overwrite` vs. `delete+insert` vs. `microbatch`).**
-Model inkremental naif dengan `incremental_strategy='merge'` dan `unique_key='order_id'` memaksa BigQuery atau Databricks memindai **seluruh tabel target berukuran multi-terabyte** untuk mencari `order_id` yang cocok, sehingga run yang hanya mengubah tiga hari data ditagih untuk scan seluruh tabel.
+Model incremental hanya menambah hari-hari baru. Tetapi **bagaimana**? Dengan `merge`, warehouse harus mencari setiap pesanan di tabel lama lebih dulu. Pada tabel besar tanpa batas, ia membaca **semuanya**, dan Anda membayarnya, padahal hanya mengubah tiga hari.
 
-| Strategi Inkremental | Cara dbt Mengompilasinya | Warehouse & Kasus Penggunaan Terbaik | Aturan Penghemat Biaya |
-|---|---|---|---|
-| **`merge`** | `MERGE INTO target USING temp ON target.id = temp.id WHEN MATCHED THEN UPDATE ... WHEN NOT MATCHED THEN INSERT ...` | Snowflake, Databricks, BigQuery saat pembaruan tersebar di ID acak. | **Wajib dipasangkan dengan `incremental_predicates: ["DBT_INTERNAL_DEST.order_date >= date_sub(current_date(), interval 7 day)"]`** agar `MERGE` memangkas partisi target! |
-| **`insert_overwrite`** | Mengganti seluruh partisi tanggal target secara atomik (`INSERT OVERWRITE` / penggantian partisi BigQuery) tanpa pencocokan ID baris demi baris. | **BigQuery & Databricks / Spark** untuk tabel event/pesanan terpartisi dengan jendela lihat-balik (lookback) 3 hari. | **Biasanya jauh lebih murah daripada `merge`** pada tabel besar, karena hanya menukar partisi harian yang berubah dan tidak pernah memindai partisi historis. |
-| **`delete+insert`** | `BEGIN; DELETE FROM target WHERE id IN (...); INSERT INTO target SELECT ...; COMMIT;` | **Redshift & Snowflake** di mana dua langkah hapus-lalu-masukkan lebih cepat daripada join `MERGE` berat. | Pastikan filter `DELETE` menyertakan kolom kunci partisi/sort. |
-| **`microbatch`** *(dbt 1.9+)* | Memecah backfill deret waktu besar secara otomatis menjadi query batch jam/harian independen berdasarkan `event_time`. | Tabel clickstream / telemetri IoT bervolume raksasa di semua cloud warehouse. | Membatasi memori per batch secara otomatis dan memungkinkan retry hanya pada tanggal yang gagal saat backfill 365 hari. |
+| Strategi | Dalam kata sederhana | Cocok ketika |
+|---|---|---|
+| `merge` | cari setiap baris, lalu ubah atau tambahkan | perubahan tersebar di banyak hari. Beri batas tanggal dengan `incremental_predicates` |
+| `insert_overwrite` | buang hari itu, masukkan hari yang baru | tabel per hari di BigQuery atau Spark. Sering jauh lebih murah |
+| `delete+insert` | hapus key ini, lalu masukkan lagi | Redshift, Snowflake |
+| `microbatch` | banyak run kecil, satu per hari (dbt 1.9 ke atas) | setahun harus diisi ulang: hanya hari yang gagal diulang |
 
-**2. Kontrak Model yang Ditegakkan (Enforced Model Contracts) (`contract: {enforced: true}`) & Unit Test dbt (`unit_tests:` di dbt 1.8+).**
-Tes skema (`not_null`, `unique`) baru berjalan *setelah* tabel selesai dibangun di atas data riil. **Model Contracts** menolak membangun tabel sejak waktu kompilasi/DDL jika nama atau tipe data kolom melenceng, sementara **dbt Unit Tests** memungkinkan Anda menguji logika bisnis SQL yang rumit (regex, `CASE WHEN`, window function) dalam hitungan detik menggunakan beberapa baris data tiruan (mock) di YAML tanpa memindai data warehouse berukuran terabyte:
+### Kebiasaan 2. Sebuah janji, dan tes tanpa data asli
+
+Anda mengenal tes data seperti `not_null`: tes itu berjalan **setelah** tabel dibuat. Dua yang lain datang **sebelumnya**:
+
+- **Contract** adalah janji tentang nama dan tipe kolom. Kalau model melanggar janji itu, dbt menolak membuatnya, dan dashboard tetap memakai tabel lama yang benar.
+- **Unit test** memberi SQL dua atau tiga baris karangan dan menyebutkan hasil yang harus keluar. Ia memeriksa logika Anda dalam hitungan detik dan tidak membaca data asli.
 
 ```yaml
 version: 2
@@ -529,7 +533,9 @@ unit_tests:
         - {order_id: 'O-2', net_revenue_idr: 0}
 ```
 
-**3. "Slim CI" di GitHub Actions (`state:modified+ --defer`).** Saat Anda membuka Pull Request yang mengubah 2 model di dalam proyek berisi 400 model, membangun ulang ke-400 model di CI membuat setiap PR menunggu, dan membayar, build penuh. **Slim CI** mengunduh `manifest.json` produksi terbaru dan hanya menjalankan model yang berubah beserta turunannya (`state:modified+`), sambil secara otomatis mengarahkan seluruh panggilan `ref()` hulu yang tidak berubah ke tabel produksi asli (`--defer`):
+### Kebiasaan 3. Slim CI: periksa hanya bagian yang berubah
+
+Anda mengubah 2 dari 400 model lalu membuka pull request. Membangun semua 400 untuk memeriksanya lambat dan mahal. **Slim CI** membangun model yang berubah **dan semua yang membaca darinya**, karena itu juga bisa rusak. Untuk yang lainnya, ia melihat tabel yang sudah ada di produksi (`--defer`).
 
 ```bash
 # Dijalankan di dalam pemeriksaan PR GitHub Actions: hanya membangun & menguji model yang diubah + turunannya!
@@ -540,9 +546,45 @@ dbt build \
   --target ci_pr_${GITHUB_PR_NUMBER}
 ```
 
+Tanda `+` setelah `modified` berarti "dan semua turunannya". Folder itu berisi `manifest.json` dari run produksi terakhir: dari situlah dbt tahu apa yang berubah.
+
+:::drill python Apa yang harus dibangun ulang?
+Lakukan apa yang dilakukan `state:modified+`. Tulis `to_build(children, changed)`. `children` menyebutkan model mana yang membaca dari sebuah model, misalnya `{"stg_orders": ["fct_orders"]}`. `changed` adalah daftar model yang berubah. Kembalikan daftar **terurut** berisi model yang berubah dan semua yang ada di bawahnya, masing-masing satu kali saja.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("to_build") ## Definisikan to_build(children, changed).
+to_build({"stg": ["fct"], "fct": ["mart"]}, ["fct"]) == ["fct", "mart"] ## Model di atasnya (stg) tidak dibangun ulang.
+to_build({"stg": ["fct"], "fct": ["mart"]}, ["stg"]) == ["fct", "mart", "stg"] ## Turunan dari turunan juga.
+to_build({"a": ["c"], "b": ["c"]}, ["a", "b"]) == ["a", "b", "c"] ## Dua jalan menuju c, tetapi dibangun sekali.
+to_build({}, ["mart"]) == ["mart"] ## Tidak ada yang membaca darinya.
+to_build({"stg": ["fct"]}, []) == [] ## Tidak ada yang berubah, tidak ada pekerjaan.
+@hint
+Simpan set `done` dan daftar `todo`. Ambil satu model dari `todo`; kalau belum ada di `done`, tambahkan dan taruh turunannya (`children.get(model, [])`) di `todo`.
+@solution
+def to_build(children, changed):
+    done, todo = set(), list(changed)
+    while todo:
+        model = todo.pop()
+        if model not in done:
+            done.add(model)
+            todo.extend(children.get(model, []))
+    return sorted(done)
+:::
+
 > 🛠 **Coba sendiri (20 menit, project dbt Lab 2.3 Anda).** Setelah `dbt build` lulus, tambahkan `models/marts/unit_tests.yml` berisi unit test untuk `fct_daily_revenue`: beri `ref('stg_orders')` satu baris (sebuah `order_date` dan `_loaded_at`) dan `ref('fct_order_items')` empat baris pada tanggal itu: dua baris `delivered` dari satu pesanan (50.000 dan 20.000), satu pesanan `cancelled` (90.000), dan satu pesanan `refunded` (40.000). Harapkan satu baris dengan `orders: 1` dan `revenue_idr: 70000`. Jalankan `dbt test --select test_type:unit --profiles-dir .` dari folder `labs/mod-2-3/kopiku_dbt` (dengan `KOPIKU_DB` sudah di-export). Lalu hapus `'refunded'` dari filter model dan jalankan lagi. Kembalikan filternya sesudahnya.
 >
 > **Seharusnya Anda melihat:** pertama sebuah parsing error, karena modelnya incremental: dbt ingin tahu cabang mana yang diuji, jadi tambahkan `overrides: {macros: {is_incremental: false}}` ke test-nya. Lalu `PASS`. Dengan filter yang rusak, test gagal dan dbt mencetak selisihnya, `orders 1→2` dan `revenue_idr 70000→110000`, tanpa membaca satu baris pun dari data asli Anda. Diukur dengan dbt-core 1.12.7 dan dbt-duckdb 1.11.1.
+
+:::ask Sebuah pull request mengubah `stg_orders`. Mengapa CI juga harus membangun `fct_orders`, yang tidak diedit siapa pun?
+@options
+* ia membaca dari model yang berubah, jadi bisa rusak
+dbt selalu membangun semua model yang ada di proyek
+tabel fakta harus dibangun ulang pada setiap harinya
+@why
+Kolom yang berganti nama di `stg_orders` merusak model yang membacanya. Itulah arti tanda `+` di `state:modified+`. Model di atas atau di sampingnya tidak disentuh dan diambil dari produksi.
+:::
 
 ## @lab Lab: membangun proyek dbt teruji dengan dua siklus eksekusi
 Anda dibekali database DuckDB berisi tabel-tabel mentah KopiKu (append-only, tidak rapi, dengan duplikasi data) dan proyek dbt dengan konfigurasi sumber yang sudah disiapkan serta kerangka model awal. Tugas Anda adalah melengkapi lapisan staging, data marts, model inkremental, rangkaian tes data, dan dbt snapshot. Unit test lab akan menjalankan perintah `dbt build`, lalu mensimulasikan **muatan data kedua (second load)** yang membawa pesanan baru, pembatalan pesanan masa lalu, dan mutasi pelanggan, kemudian menjalankan build kembali untuk memverifikasi bahwa tabel inkremental Anda menghasilkan angka yang identik dengan kalkulasi ulang penuh.

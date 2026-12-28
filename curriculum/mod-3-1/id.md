@@ -78,6 +78,26 @@ Cara kerja kode PySpark: Anda menulis ekspresi DataFrame atau query SQL di Pytho
 >
 > **Seharusnya Anda melihat:** `8` task di stage 1, `4` di stage 2, hanya `32` record yang di-shuffle alih-alih 3.580 (jumlah sebagian dihitung sebelum shuffle), dan hasil yang sama dengan pandas: `bank_transfer 303975000`, `card 312380000`, `cod 302230000`, `ewallet 291140000`. Keempat partisi reduce memuat `[1, 0, 1, 2]` key: satu task reduce tidak mendapat pekerjaan, miniatur dari masalah ukuran partisi di atas.
 
+:::drill python Berapa task, berapa putaran?
+Tulis `plan(total_mb, target_mb, cores)`. Data dipotong menjadi partisi paling besar `target_mb`. Satu partisi adalah satu task, dan setiap core mengerjakan satu task pada satu waktu. Kembalikan pasangan `(tasks, rounds)`.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("plan") ## Definisikan plan(total_mb, target_mb, cores).
+plan(1000, 100, 5) == (10, 2) ## 10 partisi di 5 core: 2 putaran.
+plan(1050, 100, 5) == (11, 3) ## 50 MB terakhir juga butuh satu task, dan task itu butuh putaran ketiga.
+plan(100, 100, 50) == (1, 1) ## Satu task: 49 core tidak punya pekerjaan.
+plan(200, 1, 4) == (200, 50) ## Partisi mungil: banyak putaran, masing-masing dengan biaya mulainya.
+@hint
+Bulatkan ke atas dua kali dengan `math.ceil`: pertama `total_mb / target_mb`, lalu `tasks / cores`.
+@solution
+import math
+def plan(total_mb, target_mb, cores):
+    tasks = math.ceil(total_mb / target_mb)
+    return tasks, math.ceil(tasks / cores)
+:::
+
 :::ask Di Spark UI sebuah stage menunjukkan 200 task. Apa itu task?
 @options
 * kerja atas satu partisi, pada satu core
@@ -162,6 +182,25 @@ select(...), karena ia memilih beberapa kolom
 `filter`, `select`, `withColumn`, `join`, dan `groupBy` adalah transformasi yang hanya membangun rencana. Action seperti `count`, `collect`, `show`, dan `write` membuat Spark menjalankannya.
 :::
 
+:::drill python Hitung shuffle sebelum menjalankannya
+Tulis `count_shuffles(steps)`. `steps` adalah daftar nama. `groupBy`, `distinct`, `orderBy`, atau `repartition` membuat **satu** shuffle. `join` (sort-merge) membuat **dua**, satu untuk setiap sisi. Yang lain (`filter`, `select`, `withColumn`, `broadcast_join`) tidak membuat shuffle.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("count_shuffles") ## Definisikan count_shuffles(steps).
+count_shuffles(["filter", "select"]) == 0 ## Hanya langkah narrow: tidak ada yang berpindah.
+count_shuffles(["filter", "groupBy"]) == 1 ## Satu group-by, satu shuffle.
+count_shuffles(["join", "groupBy", "orderBy"]) == 4 ## 2 + 1 + 1.
+count_shuffles(["broadcast_join", "groupBy", "orderBy"]) == 2 ## Job yang sama dengan broadcast join: shuffle-nya separuh.
+@hint
+Sebuah dictionary `{"join": 2, "groupBy": 1, ...}` dan `sum(cost.get(step, 0) for step in steps)`.
+@solution
+def count_shuffles(steps):
+    cost = {"join": 2, "groupBy": 1, "distinct": 1, "orderBy": 1, "repartition": 1}
+    return sum(cost.get(step, 0) for step in steps)
+:::
+
 :::ask Sebuah `groupBy` yang diikuti sum adalah transformasi wide. Apa arti 'wide' bagi biayanya?
 @options
 setiap baris dibaca dua kali dari disk
@@ -236,6 +275,29 @@ Aturan praktis lapangan: **jika salah satu tabel berukuran kecil, lakukan broadc
 > 3. Jalankan pengujian di terminal:
 >    `pytest labs/mod-3-1/test_lab.py -k test_a_broadcast_join_does_not_shuffle_the_big_table -v`
 > 4. **Indikator Sukses:** Pengujian berstatus `PASSED`, membuktikan terbentuknya node `BroadcastHashJoin` pada physical plan dengan 0 exchange pada tabel besar.
+
+:::drill python Jadilah optimiser: pilih join-nya
+Tulis `pick_join(left_mb, right_mb, equality, limit_mb=10)`. Kembalikan `"nested loop"` kalau kondisinya tanpa kesamaan (`equality` bernilai `False`). Selain itu kembalikan `"broadcast"` kalau sisi yang **lebih kecil** paling besar `limit_mb`, dan `"sort-merge"` kalau kedua sisi lebih besar. (Aturan Spark yang asli mengenal lebih banyak kasus. Ini intinya.)
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("pick_join") ## Definisikan pick_join(left_mb, right_mb, equality, limit_mb=10).
+pick_join(50000, 2, True) == "broadcast" ## Sisi kanan yang mungil disalin ke setiap executor.
+pick_join(2, 50000, True) == "broadcast" ## Sisi kecil juga boleh ada di kiri.
+pick_join(50000, 40, True) == "sort-merge" ## 40 MB melewati batas bawaan 10.
+pick_join(50000, 40, True, 100) == "broadcast" ## Anda menaikkan batasnya: sekarang menjadi broadcast.
+pick_join(5, 5, False) == "nested loop" ## Tanpa kesamaan, setiap pasangan dibandingkan.
+@hint
+Periksa `equality` dulu, lalu `min(left_mb, right_mb) <= limit_mb`.
+@solution
+def pick_join(left_mb, right_mb, equality, limit_mb=10):
+    if not equality:
+        return "nested loop"
+    if min(left_mb, right_mb) <= limit_mb:
+        return "broadcast"
+    return "sort-merge"
+:::
 
 :::ask Anda melakukan join 3 juta event dengan tabel customers 1.001 baris. Bagaimana membuat join lebih murah?
 @options

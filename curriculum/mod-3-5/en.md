@@ -443,15 +443,56 @@ the label is missing, so the row must be dropped
 A feature may only use what was known at the prediction moment. The model would look excellent in training and fail in production, where the future order does not exist yet.
 :::
 
-## @lesson Dual-storage feature stores (Feast pattern), in-warehouse ML (BigQuery ML), and point-in-time ASOF verification {optional}
+## @lesson One feature in two stores, and a model trained in SQL {optional}
+A model for fraud needs the same number at two moments: thousands of times in training, and once, very quickly, when a customer pays. This lesson shows how a data engineer serves both, and how to train a simple model without leaving the warehouse. This is an extra lesson: you can skip it on your first pass.
 
-In Chapter 9 (*Serving Data for Analytics, Machine Learning, and Reverse ETL*) of *Fundamentals of Data Engineering* and Module 3 of *DataTalksClub Data Engineering Zoomcamp*, two production ML data patterns bridge data warehouses and real-time inference:
+### Why two stores?
 
-**1. Dual-Storage Feature Store Architecture (Offline Warehouse + Online Low-Latency Key-Value Store).**
-Lesson 7 introduced the feature store and the training-serving skew it prevents. The reason there are *two* stores is latency: a training job reads millions of historical rows and can wait for a warehouse query to start, while a fraud check at checkout needs the latest values for **one** customer in a few milliseconds, which is a key-value lookup (`Redis / DynamoDB / Bigtable`), not a warehouse scan. A feature store (`Feast`, Databricks Feature Engineering) runs one feature definition and writes it twice: the full history to the **offline store** for point-in-time training joins, and only the latest value per entity to the **online store**. The Try it below builds both views and finds the rows a naive join would leak.
+| | Offline store | Online store |
+|---|---|---|
+| Used for | training | the decision at the cash desk |
+| Question | "What was this number on 3 March, for 5 million customers?" | "What is it now, for this one customer?" |
+| Keeps | the whole history | only the newest value |
+| May take | minutes | a few milliseconds |
+| Lives in | the warehouse | a key-value store such as Redis or DynamoDB |
 
-**2. In-Warehouse Machine Learning (`BigQuery ML` / `Snowpark ML`).**
-When latency requirements are batch or near-real-time and your features already live in the warehouse, exporting terabytes of data out to external Python servers creates security and egress risk. **BigQuery ML** lets you train, evaluate, and run batch predictions on XGBoost, Logistic Regression, Time-Series (`ARIMA_PLUS`), and remote Vertex AI models directly inside standard SQL. (The SQL below follows the BigQuery ML documentation but was not run for this course, because it needs a BigQuery project; Module 2.6 lesson 8 shows how to get a free sandbox.)
+A **feature store** (for example Feast) runs **one** definition and writes the result to both. That is the whole point: if the two were calculated by two programs, the model would learn one number and see another (the training-serving skew from Lesson 7).
+
+### The mistake that makes a model look too good
+
+:::talk A number from the future
+@teacher A payment happened on 3 March. For training we need the customer's risk score. Our online store says 90.
+@ask May we put 90 into the training row?
+@choice Yes, it is the newest and best value | Newest is the problem. Why did the score rise to 90? Perhaps because of what happened on 3 March. Try again.
+@choice * No, we need the score as it was on 3 March | Yes. On that day the score was perhaps 20. The model must learn from what was known then. Using a later value is called leakage: great in the test, useless at the cash desk.
+@choice No, a risk score must never be in training | It may, and it is useful. Only the date matters. Try again.
+@teacher The search "the last value at or before this time" is the as-of join you know from Module 1.4. Write it once by hand.
+:::
+
+:::drill python The value as it was then
+Write `value_as_of(updates, when)`. `updates` is a list of `(time, value)`, in **any** order. Return the value with the latest time that is not after `when`, or `None` when nothing was known yet.
+@starter
+# write your function below this line
+
+@check
+defines("value_as_of") ## Define value_as_of(updates, when).
+value_as_of([(1, 20), (5, 90)], 3) == 20 ## 90 came later, so it is not allowed.
+value_as_of([(5, 90), (1, 20)], 5) == 90 ## Exactly at that time it is known. The order of the list does not matter.
+value_as_of([(5, 90)], 3) is None ## Nothing was known yet.
+value_as_of([], 3) is None ## No updates at all.
+@hint
+Keep the pairs with `time <= when`. If there are any, take the one with the largest time: `max(...)`.
+@solution
+def value_as_of(updates, when):
+    known = [(t, v) for t, v in updates if t <= when]
+    if not known:
+        return None
+    return max(known, key=lambda pair: pair[0])[1]
+:::
+
+### A model inside the warehouse
+
+When the features are already in the warehouse and a result once a day is enough, you do not have to move anything. **BigQuery ML** trains and uses a model with SQL. (This SQL follows Google's documentation. We did not run it for this course, because it needs a project with billing; Module 2.6, Lesson 8 shows the free sandbox.)
 
 ```sql
 -- 1. Train a Boosted Tree Churn Model directly inside BigQuery using Point-in-Time features:
@@ -480,7 +521,9 @@ FROM ML.PREDICT(
 );
 ```
 
-> 🛠 **Try it (20 min, Python: First-Law Point-in-Time `ASOF` Feature Store & Leakage Detector Lab).** Create `~/practice/feature_store.py` and implement `build_feature_store_views(prediction_requests, feature_updates)`:
+Look at `data_split_method = 'SEQ'`: it trains on the older days and tests on the newer ones. A random split would again let the model look into the future.
+
+> 🛠 **Try it (20 min, Python).** Create `~/practice/feature_store.py` and implement `build_feature_store_views(prediction_requests, feature_updates)`:
 > - `prediction_requests`: list of dicts `{"request_id": str, "entity_id": str, "prediction_ts": int}`
 > - `feature_updates`: list of dicts `{"entity_id": str, "updated_at": int, "risk_score": int, "tx_count_24h": int}`
 > - Return a dict with three keys:
@@ -489,6 +532,15 @@ FROM ML.PREDICT(
 >   3. `"leaked_request_ids"`: sorted list of `request_id`s where a naive join against the `online_store` latest state would have used a future `updated_at > prediction_ts` whose `risk_score` or `tx_count_24h` differs from the true point-in-time `ASOF` values!
 >
 > **Check it:** `python3 labs/tryit/check.py 3.5-1 ~/practice`
+
+:::ask Why does a feature store write the same feature to two places?
+@options
+the second place is a backup for bad days
+one is for tests and one is for real users
+* training needs history, a decision needs speed
+@why
+Training reads millions of old values and may take minutes. A payment needs one new value in milliseconds. No single store does both well, but one definition must feed both.
+:::
 
 ## @lab Lab: a RAG data pipeline on PostgreSQL and pgvector
 Build the offline half of a RAG system for the KopiKu help center: 116 short documents (store hours, payments, parking, menu items, allergens and policies) and 116 questions with known answers. You write chunking, embedding, content hashing, an incremental atomic sync, filtered search, evaluation, and the HNSW index functions, and the tests prove each behaviour, including the rare ones: nothing is re-embedded when nothing changed, a failed sync changes nothing, and vectors from another model are never compared.

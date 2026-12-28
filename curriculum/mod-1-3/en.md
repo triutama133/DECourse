@@ -1581,7 +1581,7 @@ Look at the plan, not at the server size. A function on an indexed column hides 
 ### Your report reads two tables that change all day, and the totals must fit together. What do you use?
 - [ ] Two separate transactions, one for each table, that start at the same second
 - [ ] `READ COMMITTED`, because it always shows the newest data that was committed
-- [ ] `FOR UPDATE` on every row of both tables, so that nobody can sell meanwhile
+- [ ] `FOR UPDATE` on every row of both tables, so that nobody else can sell meanwhile
 - [x] One `REPEATABLE READ` transaction, so both reads see the same moment in time
 
 > READ COMMITTED gives every statement its own moment, so the two reads can differ. Locking all rows would stop the shop. One REPEATABLE READ transaction reads from one photo and blocks nobody who sells.

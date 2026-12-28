@@ -102,6 +102,24 @@ Notice that **nothing is ever modified in place**. A write adds new data files, 
 > `pytest labs/mod-2-2/test_lab.py -v -k "test_table_definition or test_data_is_partitioned or test_layout"`
 > 5. Ensure all 3 tests pass (`3 passed`). Observe how the `metadata/` and `data/` directories are laid out in your local warehouse.
 
+:::drill python Skip files without opening them
+A manifest knows the smallest and the largest day in each file. Write `files_to_open(manifest, first, last)`: `manifest` is a list of `(name, min_day, max_day)`. Return the names of the files that **can** hold a day from `first` to `last`.
+@starter
+# write your function below this line
+
+@check
+defines("files_to_open") ## Define files_to_open(manifest, first, last).
+files_to_open([("a", 1, 10), ("b", 11, 20), ("c", 21, 31)], 12, 14) == ["b"] ## Two of three files are never opened.
+files_to_open([("a", 1, 10), ("b", 11, 20), ("c", 21, 31)], 10, 11) == ["a", "b"] ## The edges count: day 10 is in a, day 11 in b.
+files_to_open([("a", 1, 31), ("b", 1, 30)], 5, 5) == ["a", "b"] ## Unsorted data: every file covers the whole month, so nothing can be skipped.
+files_to_open([("a", 5, 8)], 1, 31) == ["a"] ## The file lies inside the range you ask for.
+@hint
+A file can be skipped when `max_day < first` or `min_day > last`. Keep the others.
+@solution
+def files_to_open(manifest, first, last):
+    return [name for name, low, high in manifest if high >= first and low <= last]
+:::
+
 :::ask In Iceberg's metadata tree, what makes a commit atomic?
 @options
 every data file is rewritten to a new folder
@@ -132,6 +150,27 @@ Practical points:
 - Appends from many jobs work well; *competing overwrites* need care. A frequent pattern: streaming jobs append continuously and one maintenance job compacts; configure the compaction to avoid conflicting with the writers' partitions.
 - The catalog is the single point of coordination: it must support atomic pointer updates (a database, a REST catalog service, the Hive Metastore, AWS Glue, Nessie and others). That is why the catalog is also where **access control** and table discovery live.
 - Retries are bounded (PyIceberg retries a few times with backoff). Your job should still treat a final commit failure as an error to alert on, not ignore.
+
+:::drill python Commit only if nobody was faster
+`table` is a dictionary such as `{"version": 7, "files": ["a"]}`. Write `commit(table, base, new_files)`: when the version is still `base`, add the files, raise the version by 1 and return `True`. Otherwise change **nothing** and return `False`.
+@starter
+# write your function below this line
+
+@check
+defines("commit") ## Define commit(table, base, new_files).
+(lambda t: (commit(t, 7, ["b"]), t))({"version": 7, "files": ["a"]}) == (True, {"version": 8, "files": ["a", "b"]}) ## Nobody was faster: version 8 with both files.
+(lambda t: (commit(t, 7, ["c"]), t))({"version": 8, "files": ["a", "b"]}) == (False, {"version": 8, "files": ["a", "b"]}) ## You are late: refused, and the table is untouched.
+(lambda t: (commit(t, 7, ["b"]), commit(t, 7, ["c"]), commit(t, t["version"], ["c"]), t["files"]))({"version": 7, "files": ["a"]}) == (True, False, True, ["a", "b", "c"]) ## The late writer looks again and tries again: both appends are there.
+@hint
+First `if table["version"] != base: return False`. Only after that line may you change the table.
+@solution
+def commit(table, base, new_files):
+    if table["version"] != base:
+        return False
+    table["files"].extend(new_files)
+    table["version"] += 1
+    return True
+:::
 
 :::ask Two writers commit to the same Iceberg table at the same moment. What keeps the table consistent?
 @options
@@ -171,6 +210,26 @@ Because every commit creates a snapshot and old snapshots are kept, you get **ti
 Copy-on-write suits read-heavy tables with infrequent changes. Merge-on-read suits frequent small updates (change data capture, Module 3.2). In the lab, `table.delete(EqualTo("status", "cancelled"))` created a new snapshot with operation `delete`; the table then returned 5 rows, but **snapshot 2, taken before the delete, still returned 7**.
 
 That last fact has a serious consequence. **A delete in a table format hides rows from the current version; it does not erase them from storage.** The old data files that still contain the rows remain referenced by older snapshots, so they stay in the bucket and can still be read via time travel. For ordinary corrections that is a feature. For a **privacy deletion request** it is a compliance trap: the user's data is still there. To physically remove it you must **expire the old snapshots** (so nothing references the old files) and then **remove the orphaned files** from storage, and also deal with backups and any derived tables built from the original data. Plan data retention and deletion deliberately, per table.
+
+:::drill python Which files may really be erased?
+`snapshots` is a list of file lists, the oldest first. You keep the newest `keep` snapshots and expire the rest. Write `erasable(snapshots, keep)`: a sorted list of the files that **no kept** snapshot needs any more.
+@starter
+# write your function below this line
+
+@check
+defines("erasable") ## Define erasable(snapshots, keep).
+erasable([["a"], ["a", "b"], ["b2", "a"]], 1) == ["b"] ## b was rewritten as b2. File a is old, but still in use.
+erasable([["a"], ["a", "b"], ["b2", "a"]], 2) == [] ## Two snapshots kept: the deleted rows in b can still be read!
+erasable([["x"], ["y"], ["z"]], 1) == ["x", "y"] ## Everything old is free.
+erasable([["x"]], 1) == [] ## Never touch the current version.
+@hint
+Make a set of all files in `snapshots[-keep:]` and a set of all files in `snapshots[:-keep]`. Subtract.
+@solution
+def erasable(snapshots, keep):
+    needed = {f for snap in snapshots[-keep:] for f in snap}
+    old = {f for snap in snapshots[:-keep] for f in snap}
+    return sorted(old - needed)
+:::
 
 :::ask You run a `DELETE` on an Iceberg table. Are the old rows gone from storage immediately?
 @options
@@ -220,6 +279,23 @@ Compare with plain Parquet files matched by *column name*: rename a column and t
 > 3. Run the schema evolution tests in your terminal:
 > `pytest labs/mod-2-2/test_lab.py -v -k "test_schema_evolution or test_new_schema"`
 > 4. Ensure both tests pass (`2 passed`). Verify that the list of Parquet data files on disk remains strictly identical (zero bytes rewritten) and old rows read the new column as `NULL`.
+
+:::drill python Read an old file with a new schema
+Inside a file, columns are stored by **id**. Write `read_row(row, schema)`: `row` is a dictionary from id to value (from an old file), `schema` a dictionary from id to the **current** name. Return a dictionary from name to value. A column that the file does not have is `None`.
+@starter
+# write your function below this line
+
+@check
+defines("read_row") ## Define read_row(row, schema).
+read_row({1: 501, 4: "paid"}, {1: "order_id", 4: "order_status"}) == {"order_id": 501, "order_status": "paid"} ## Renamed: the old file is read with the new name.
+read_row({1: 501}, {1: "order_id", 6: "channel"}) == {"order_id": 501, "channel": None} ## Added later: old rows show None.
+read_row({1: 501, 4: "paid"}, {1: "order_id"}) == {"order_id": 501} ## Dropped: the value is still in the file, but nobody sees it.
+@hint
+`{name: row.get(col_id) for col_id, name in schema.items()}`
+@solution
+def read_row(row, schema):
+    return {name: row.get(col_id) for col_id, name in schema.items()}
+:::
 
 :::ask In Iceberg you rename the column `status` to `order_status`. What happens to the old data files?
 @options

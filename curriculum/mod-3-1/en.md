@@ -78,6 +78,26 @@ Your code runs as follows. You write DataFrame or SQL operations in Python; they
 >
 > **You should see:** `8` tasks in stage 1, `4` in stage 2, only `32` records shuffled instead of 3,580 (partial sums were computed before the shuffle), and a result equal to pandas: `bank_transfer 303975000`, `card 312380000`, `cod 302230000`, `ewallet 291140000`. The 4 reduce partitions hold `[1, 0, 1, 2]` keys: one reduce task gets nothing to do, a miniature of the partition-size problem above.
 
+:::drill python How many tasks, how many rounds?
+Write `plan(total_mb, target_mb, cores)`. The data is cut into partitions of at most `target_mb`. One partition is one task, and each core does one task at a time. Return the pair `(tasks, rounds)`.
+@starter
+# write your function below this line
+
+@check
+defines("plan") ## Define plan(total_mb, target_mb, cores).
+plan(1000, 100, 5) == (10, 2) ## 10 partitions on 5 cores: 2 rounds.
+plan(1050, 100, 5) == (11, 3) ## The last 50 MB need a task too, and that task needs a third round.
+plan(100, 100, 50) == (1, 1) ## One task: 49 cores have nothing to do.
+plan(200, 1, 4) == (200, 50) ## Tiny partitions: many rounds, each with its starting cost.
+@hint
+Round up twice with `math.ceil`: first `total_mb / target_mb`, then `tasks / cores`.
+@solution
+import math
+def plan(total_mb, target_mb, cores):
+    tasks = math.ceil(total_mb / target_mb)
+    return tasks, math.ceil(tasks / cores)
+:::
+
 :::ask In the Spark UI a stage shows 200 tasks. What is a task?
 @options
 * the work on one partition, on one core
@@ -162,6 +182,25 @@ select(...), because it chooses some columns
 `filter`, `select`, `withColumn`, `join` and `groupBy` are transformations that only build the plan. Actions such as `count`, `collect`, `show` and `write` make Spark run it.
 :::
 
+:::drill python Count the shuffles before you run it
+Write `count_shuffles(steps)`. `steps` is a list of names. A `groupBy`, `distinct`, `orderBy` or `repartition` makes **one** shuffle. A `join` (sort-merge) makes **two**, one for each side. Everything else (`filter`, `select`, `withColumn`, `broadcast_join`) makes none.
+@starter
+# write your function below this line
+
+@check
+defines("count_shuffles") ## Define count_shuffles(steps).
+count_shuffles(["filter", "select"]) == 0 ## Only narrow steps: nothing travels.
+count_shuffles(["filter", "groupBy"]) == 1 ## One group-by, one shuffle.
+count_shuffles(["join", "groupBy", "orderBy"]) == 4 ## 2 + 1 + 1.
+count_shuffles(["broadcast_join", "groupBy", "orderBy"]) == 2 ## The same job with a broadcast join: half the shuffles.
+@hint
+A dictionary `{"join": 2, "groupBy": 1, ...}` and `sum(cost.get(step, 0) for step in steps)`.
+@solution
+def count_shuffles(steps):
+    cost = {"join": 2, "groupBy": 1, "distinct": 1, "orderBy": 1, "repartition": 1}
+    return sum(cost.get(step, 0) for step in steps)
+:::
+
 :::ask A `groupBy` followed by a sum is a wide transformation. What does 'wide' mean for the cost?
 @options
 every row is read twice from the disk
@@ -236,6 +275,29 @@ So: **if one side is small, broadcast it** (`F.broadcast(small_df)`, or raise th
 > 3. Run the test in terminal:
 >    `pytest labs/mod-3-1/test_lab.py -k test_a_broadcast_join_does_not_shuffle_the_big_table -v`
 > 4. **Success Indicator:** The test reports `PASSED`, confirming a `BroadcastHashJoin` node appears in the physical plan with 0 exchanges on the large table.
+
+:::drill python Be the optimiser: choose the join
+Write `pick_join(left_mb, right_mb, equality, limit_mb=10)`. Return `"nested loop"` when the condition has no equality (`equality` is `False`). Otherwise return `"broadcast"` when the **smaller** side is at most `limit_mb`, and `"sort-merge"` when both sides are bigger. (Spark's real rules know more cases. This is the heart of them.)
+@starter
+# write your function below this line
+
+@check
+defines("pick_join") ## Define pick_join(left_mb, right_mb, equality, limit_mb=10).
+pick_join(50000, 2, True) == "broadcast" ## A tiny right side is copied to every executor.
+pick_join(2, 50000, True) == "broadcast" ## The small side may also be on the left.
+pick_join(50000, 40, True) == "sort-merge" ## 40 MB is over the default limit of 10.
+pick_join(50000, 40, True, 100) == "broadcast" ## You raised the limit: now it is a broadcast.
+pick_join(5, 5, False) == "nested loop" ## Without an equality every pair is compared.
+@hint
+Check `equality` first, then `min(left_mb, right_mb) <= limit_mb`.
+@solution
+def pick_join(left_mb, right_mb, equality, limit_mb=10):
+    if not equality:
+        return "nested loop"
+    if min(left_mb, right_mb) <= limit_mb:
+        return "broadcast"
+    return "sort-merge"
+:::
 
 :::ask You join 3 million events with a 1,001-row customers table. How do you make the join cheaper?
 @options

@@ -938,7 +938,7 @@ Tentukan secara sadar untuk setiap atribut dimensi apakah histori masa lalunya b
 - [ ] Untuk melihat stok setiap produk di akhir setiap hari, juga pada hari yang sepi
 - [x] Untuk mengukur lama setiap langkah, dan pesanan mana yang masih di perjalanan
 - [ ] Untuk menyimpan setiap versi lama pesanan, supaya riwayat tidak pernah ditimpa
-- [ ] Untuk menemukan promo yang tidak laku, karena berisi baris tanpa angka apa pun
+- [ ] Untuk menemukan promo yang tidak laku, karena berisi baris tanpa angka
 
 > Ini accumulating snapshot: satu baris per proses, diisi langkah demi langkah. Stok tiap malam adalah periodic snapshot, versi lama adalah urusan SCD Type 2, dan promo tanpa angka adalah tabel factless.
 
