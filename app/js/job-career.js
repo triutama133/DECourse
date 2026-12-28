@@ -29,11 +29,24 @@
       const parts = (location.hash || "").replace(/^#\/?/, "").split("/");
       const data = window.JOB_SIM_DATA;
       const story = data && data.stories.find((s) => s.id === parts[1]);
-      const level = story && (LEVELS.includes(parts[2]) || /^w[1-3]$/.test(parts[2] || "")) ? parts[2] : null;
+      const level = story && (LEVELS.includes(parts[2]) || /^(w[1-3]|d[12])$/.test(parts[2] || "")) ? parts[2] : null;
       return { story, level };
     },
     jcCo(storyId) { return window.JOB_CAREER_DATA.COMPANIES[storyId]; },
-    jcPerson(co, key) { return co.people[key] || { name: key, role: { id: "", en: "" }, color: "#52525b" }; },
+    jcPerson(co, key) {
+      const p = co.people[key];
+      if (!p) return { name: key, role: { id: "", en: "" }, color: "#52525b" };
+      if (!p.img) p.img = `${Object.keys(window.JOB_CAREER_DATA.COMPANIES).find((k) => window.JOB_CAREER_DATA.COMPANIES[k] === co)}-${key}`;
+      return p;
+    },
+    jcMe(storyId) { return { name: this.l("Anda", "You"), color: "#0ea5e9", img: `you-${(this.jcState(storyId).look) || 1}`, role: { id: "", en: "" } }; },
+    jcSetLook(storyId, n) { this.jcState(storyId).look = n; this.jcSave(); this.renderView(); },
+    // the desk grows with the career: laptop, then a monitor, then two; the dark theme shows the evening
+    jcDeskImg(story, alert) {
+      const done = this.jcDone(story).filter(Boolean).length;
+      const dark = document.documentElement && document.documentElement.dataset && document.documentElement.dataset.theme === "dark";
+      return `img/scenes/desk-${done >= 3 ? 2 : done >= 1 ? 1 : 0}-${dark ? (alert ? "night" : "evening") : alert ? "alert" : "ok"}.webp`;
+    },
     jcDone(story) { return story.levels.map((lv) => Boolean(this.jobSimProofs[lv.missionId])); },
     jcWarmups(story) { return (window.JOB_SIM_WARMUP && window.JOB_SIM_WARMUP[story.id]) || []; },
     jcWarmupDone(story) {
@@ -54,6 +67,7 @@
         if (g && g.passed) v += Math.max(0, 6 - 3 * ((st.wrong || {})[lv.missionId] || 0));
         if (this.jobSimProofs[lv.missionId]) v += 10;
       });
+      if (this.jdTrust) v += this.jdTrust(story.id);
       return Math.max(0, Math.min(100, v));
     },
     jcTrustLabel(v) {
@@ -196,7 +210,11 @@
     },
 
     // ---------- small pieces ----------
-    jcAvatar(p, size) {
+    jcFace(p, mood, cls) {
+      return p.img ? `<img class="${cls}" src="img/people/${p.img}-${mood || "calm"}.webp" alt="" width="224" height="224" style="--av:${p.color}" />` : this.jcAvatar(p, "xl");
+    },
+    jcAvatar(p, size, mood) {
+      if (p.img) return `<img class="jc-avatar face ${size || ""}" src="img/people/${p.img}-${mood || "calm"}.webp" alt="" loading="lazy" style="--av:${p.color}" />`;
       const initials = p.name.replace(/^dr\.\s*/i, "").split(/\s+/).map((w) => w[0]).slice(0, 2).join("");
       return `<span class="jc-avatar ${size || ""}" style="--av:${p.color}" aria-hidden="true">${this.esc(initials)}</span>`;
     },
@@ -234,12 +252,14 @@
       if (!story) html = this.jcRenderBoard(data);
       else {
         const st = this.jcState(story.id);
-        if (level && /^w\d$/.test(level)) html = this.jcRenderWarmup(story, Number(level.slice(1)));
+        if (level && /^d\d$/.test(level)) html = this.jdRender(story, level);
+        else if (level && /^w\d$/.test(level)) html = this.jcRenderWarmup(story, Number(level.slice(1)));
         else if (level) html = this.jcRenderMission(story, level);
         else if (st.stage === "board" || st.stage === "posting") html = this.jcRenderPosting(story);
         else if (st.stage === "apply") html = this.jcRenderApply(story);
         else if (st.stage === "applied" || st.stage === "interview") html = this.jcRenderInterview(story);
         else if (st.stage === "offer" || st.stage === "signed") html = this.jcRenderOffer(story);
+        else if (st.stage === "rejected") html = this.jcRenderRejected(story);
         else if (st.stage === "day1") html = this.jcRenderDay1(story);
         else html = this.jcRenderDesk(story);
       }
@@ -284,8 +304,9 @@
               const co = C[s.id];
               return `
                 <button class="jc-posting-row jc-enter" onclick="app.setJobStory('${s.id}')">
-                  ${this.jcLogo(co)}
+                  <img class="jc-hq" src="img/scenes/hq-${s.id}.webp" alt="" width="840" height="560" />
                   <div class="jc-posting-main">
+                    ${this.jcLogo(co, "sm")}
                     <div class="jc-posting-role">${this.esc(co.posting.role)}</div>
                     <div class="jc-posting-co">${this.esc(co.name)} · ${this.esc(co.city)}</div>
                     <div class="jc-posting-tags">
@@ -318,7 +339,7 @@
         <div data-scene="posting" class="stack">
           <button class="btn btn-quiet btn-sm jc-enter" style="align-self:flex-start" onclick="app.jcBoard()">← ${this.l("Semua lowongan", "All openings")}</button>
           <article class="jc-posting jc-enter">
-            <div class="jc-posting-banner" style="--lg-bg:${co.logo.bg}"></div>
+            <div class="jc-posting-banner" style="--lg-bg:${co.logo.bg}"><img src="img/scenes/hq-${story.id}.webp" alt="" /></div>
             <div class="jc-posting-body">
               <div class="jc-posting-title">
                 ${this.jcLogo(co, "lg")}
@@ -369,6 +390,9 @@
             <div class="row" style="gap:12px">${this.jcLogo(co)}<div><h2>${this.l("Lamar", "Apply")}: ${this.esc(co.posting.role)}</h2><div class="muted small">${this.esc(co.name)}</div></div></div>
             <label class="jc-field"><span>${this.l("Nama", "Name")}</span><input type="text" value="${this.esc(name)}" readonly /></label>
             <label class="jc-field"><span>Email</span><input type="text" value="${this.esc(this.resumeEdited && p.email ? p.email : "you@example.com")}" readonly /></label>
+            <div class="jc-field"><span>${this.l("Foto Anda", "Your photo")}</span>
+              <div class="jc-looks" role="group">${[1, 2, 3, 4].map((n) => `<button class="${(this.jcState(story.id).look || 1) === n ? "on" : ""}" aria-pressed="${(this.jcState(story.id).look || 1) === n}" aria-label="${this.l("Foto", "Photo")} ${n}" onclick="app.jcSetLook('${story.id}',${n})"><img src="img/people/you-${n}-${(this.jcState(story.id).look || 1) === n ? "happy" : "calm"}.webp" alt="" /></button>`).join("")}</div>
+            </div>
             <div class="jc-field"><span>CV</span>
               <div class="jc-attach">📄 ${this.l("CV dari ATS Resume", "CV from ATS Resume")} <a href="#/cv-builder">${this.l("ubah", "edit")}</a></div>
             </div>
@@ -417,22 +441,25 @@
         <div class="jc-bubble me">${this.inline(this.t(q.options[st.answers[k]].text))}</div>
         <div class="jc-bubble them ${q.options[st.answers[k]].good ? "good" : "meh"}">${this.inline(this.t(q.options[st.answers[k]].reply))}</div>`).join("");
       const q = nextQ >= 0 ? iv.questions[nextQ] : null;
+      const lastQ = answered - 1;
+      const mood = lastQ < 0 ? "calm" : iv.questions[lastQ].options[st.answers[lastQ]].good ? "happy" : "worried";
+      const hired = good >= 2;
       return `
         <div data-scene="interview" class="stack">
           <div class="jc-call jc-enter">
             <div class="jc-call-bar"><span class="jc-live">● ${this.l("Wawancara", "Interview")}</span><span>${this.esc(co.name)} · ${this.esc(co.posting.role)}</span><span class="muted">${Math.min(answered + 1, iv.questions.length)}/${iv.questions.length}</span></div>
             <div class="jc-call-stage">
-              <div class="jc-call-tile main">${this.jcAvatar(who, "xl")}<div class="jc-call-name">${this.esc(who.name)} · ${this.esc(this.t(who.role))}</div></div>
-              <div class="jc-call-tile self"><span class="jc-avatar lg" style="--av:#52525b">${this.l("Anda", "You")}</span></div>
+              <div class="jc-call-tile main">${this.jcFace(who, mood, "jc-call-face")}<div class="jc-call-name">${this.esc(who.name)} · ${this.esc(this.t(who.role))}</div></div>
+              <div class="jc-call-tile self">${this.jcFace(this.jcMe(story.id), mood === "worried" ? "worried" : "happy", "jc-self-face")}</div>
             </div>
             <div class="jc-transcript">
               <div class="jc-bubble them">${this.inline(this.t(iv.intro))}</div>
               ${past}
               ${allDone ? `
                 <div class="jc-bubble them">${this.l(
-                  `Terima kasih, itu sangat membantu. Anda menjawab ${good} dari ${iv.questions.length} dengan cara yang kami cari. Tim HR akan menghubungi Anda segera.`,
-                  `Thank you, that was helpful. You answered ${good} of ${iv.questions.length} the way we look for. HR will be in touch shortly.`)}</div>
-                <button class="btn btn-primary jc-cta" onclick="app.jcSetStage('${story.id}','offer')">📧 ${this.l("Dua hari kemudian: buka email", "Two days later: open your email")}</button>` : `
+                  `Terima kasih, itu sangat membantu. Anda menjawab ${good} dari ${iv.questions.length} dengan cara yang kami cari. ${hired ? "Tim HR akan menghubungi Anda segera." : "Kami akan membahasnya di tim dan memberi kabar."}`,
+                  `Thank you, that was helpful. You answered ${good} of ${iv.questions.length} the way we look for. ${hired ? "HR will be in touch shortly." : "We will talk about it in the team and let you know."}`)}</div>
+                <button class="btn btn-primary jc-cta" onclick="app.jcSetStage('${story.id}','${hired ? "offer" : "rejected"}')">📧 ${this.l("Dua hari kemudian: buka email", "Two days later: open your email")}</button>` : `
                 <div class="jc-bubble them jc-new"><strong>${this.l("Pertanyaan", "Question")} ${nextQ + 1}.</strong> ${this.inline(this.t(q.q))}</div>
                 <div class="jc-options">
                   ${q.options.map((o, oi) => `<button class="jc-option" onclick="app.jcAnswer('${story.id}', ${nextQ}, ${oi})">${this.inline(this.t(o.text))}</button>`).join("")}
@@ -441,6 +468,27 @@
           </div>
         </div>`;
     },
+
+    // 4b. Not this time: fewer than two good answers. The letter says why, and you may try again
+    jcRenderRejected(story) {
+      const co = this.jcCo(story.id);
+      const st = this.jcState(story.id);
+      const who = this.jcPerson(co, co.interview.who);
+      const weak = co.interview.questions.filter((q, k) => q.options[st.answers[k]] && !q.options[st.answers[k]].good);
+      return `
+        <div data-scene="rejected" class="stack">
+          <div class="jc-mail-head jc-enter">📧 <strong>${this.l("Tentang lamaran Anda", "About your application")}</strong> · ${this.esc(co.name)}</div>
+          <div class="jc-letter jc-enter">
+            <div class="jc-letterhead">${this.jcAvatar(who, "lg")}<div><strong>${this.esc(who.name)}</strong><div class="small muted">${this.esc(co.name)}</div></div></div>
+            <p>${this.l("Kepada", "Dear")} ${this.esc(this.jcPlayerName())},</p>
+            <p>${this.l("Terima kasih atas waktu Anda. Kali ini kami memilih kandidat lain. Kami ingin memberi tahu alasannya, supaya Anda bisa memakainya:", "Thank you for your time. This time we chose another candidate. We want to tell you why, so that you can use it:")}</p>
+            <ul>${(weak.length ? weak : co.interview.questions).map((q) => `<li>${this.inline(this.t(q.q))}</li>`).join("")}</ul>
+            <p>${this.l("Pikirkan jawaban yang masih benar bulan depan, bukan hanya hari ini. Silakan melamar lagi; kami senang bertemu orang yang belajar.", "Think of the answer that is still right next month, not only today. Please apply again; we like people who learn.")}</p>
+          </div>
+          <button class="btn btn-primary jc-cta jc-enter" onclick="app.jcRetryInterview('${story.id}')">↺ ${this.l("Tiga bulan kemudian: coba lagi", "Three months later: try again")}</button>
+        </div>`;
+    },
+    jcRetryInterview(storyId) { this.jcState(storyId).answers = []; this.jcSetStage(storyId, "interview"); },
 
     // 5. Offer letter
     jcRenderOffer(story) {
@@ -492,16 +540,17 @@
         <div data-scene="day1-${finished ? "end" : n}" class="stack">
           <div class="jc-scene-title jc-enter"><span class="label">${this.l("Hari pertama · 09.00", "Day one · 09:00")}</span><h2>${this.esc(this.t(co.day1.room))}</h2></div>
           <div class="jc-meeting jc-enter">
-            <div class="jc-table">
+            ${story.id === "gokirim" ? "" : `<img class="jc-room" src="img/scenes/room-${story.id}.webp" alt="" width="1200" height="470" />`}
+            <div class="jc-table ${story.id === "gokirim" ? "grid" : "slim"}">
               ${attendees.map((k) => {
                 const p = this.jcPerson(co, k);
-                return `<div class="jc-seat ${!finished && k === line.who ? "speaking" : ""}">${this.jcAvatar(p, "lg")}<div class="jc-seat-name">${this.esc(p.name.replace(/^dr\.\s*/i, "").split(" ")[0])}</div><div class="jc-seat-role">${this.esc(this.t(p.role).replace(/ \(.*\)$/, ""))}</div></div>`;
+                return `<div class="jc-seat ${!finished && k === line.who ? "speaking" : ""}">${this.jcAvatar(p, story.id === "gokirim" ? "xl" : "lg", !finished && k === line.who ? "happy" : "calm")}<div class="jc-seat-name">${this.esc(p.name.replace(/^dr\.\s*/i, "").split(" ")[0])}</div><div class="jc-seat-role">${this.esc(this.t(p.role).replace(/ \(.*\)$/, ""))}</div></div>`;
               }).join("")}
-              <div class="jc-seat you">${`<span class="jc-avatar lg" style="--av:#52525b">${this.l("Anda", "You")}</span>`}<div class="jc-seat-name">${this.l("Anda", "You")}</div><div class="jc-seat-role">${this.esc(co.posting.role.split(",")[0])}</div></div>
+              <div class="jc-seat you">${this.jcAvatar(this.jcMe(story.id), story.id === "gokirim" ? "xl" : "lg", "happy")}<div class="jc-seat-name">${this.l("Anda", "You")}</div><div class="jc-seat-role">${this.esc(co.posting.role.split(",")[0])}</div></div>
             </div>
             ${finished ? "" : `
             <div class="jc-dialogue" aria-live="polite">
-              <div class="jc-dialogue-who">${this.jcAvatar(speaker)}<div><strong>${this.esc(speaker.name)}</strong><div class="small muted">${this.esc(this.t(speaker.role))}</div></div></div>
+              <div class="jc-dialogue-who">${this.jcAvatar(speaker, "xl", "happy")}<div><strong>${this.esc(speaker.name)}</strong><div class="small muted">${this.esc(this.t(speaker.role))}</div></div></div>
               <p class="jc-dialogue-text">${this.inline(this.t(line.text))}</p>
               <div class="row between">
                 <span class="jc-dots">${lines.map((_, i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>
@@ -530,7 +579,7 @@
       const mgr = this.jcPerson(co, co.manager);
       const done = this.jcDone(story);
       const msgs = [];
-      msgs.push({ id: "welcome", from: { name: `${co.name} HR`, color: "#52525b", role: { id: "HR", en: "HR" } }, subject: this.l("Selamat bergabung", "Welcome aboard"), kind: "hr" });
+      msgs.push({ id: "welcome", from: { name: `${co.name} HR`, color: "#52525b", img: "hr", role: { id: "HR", en: "HR" } }, subject: this.l("Selamat bergabung", "Welcome aboard"), kind: "hr" });
       msgs.push({ id: "week1", from: mgr, subject: this.l("Minggu pertama Anda", "Your first week"), kind: "week1" });
       this.jcWarmups(story).slice().reverse().forEach((w) => {   // the list shows newest first, so task 1 ends up on top
         msgs.push({ id: "w" + w.n, from: this.jcPerson(co, w.from), subject: this.t(w.title), kind: "warmup", w });
@@ -539,6 +588,12 @@
         const p = this.jcPerson(co, co.levels[i].from);
         if (this.jcUnlocked(story, i)) msgs.push({ id: "m" + i, from: p, subject: this.t(lv.title).replace(/^(Misi|Mission) \d\.\d: /, ""), kind: "mission", i, lv });
         if (done[i]) msgs.push({ id: "t" + i, from: p, subject: this.l("Terima kasih", "Thank you"), kind: "thanks", i });
+      });
+      // work days: new ones lie on top of the pile, finished ones at the bottom
+      (this.jdDays ? this.jdDays(story.id) : []).forEach((d) => {
+        if (!this.jdUnlocked(story, d.id)) return;
+        const m = { id: d.id, from: this.jcPerson(co, d.opening[0].who), mood: d.opening[0].mood, subject: this.t(d.title), kind: "day", d };
+        if (this.jdBest(story.id, d.id)) msgs.splice(1, 0, m); else msgs.push(m);
       });
       if (done.every(Boolean)) msgs.push({ id: "review", from: mgr, subject: this.l("Evaluasi tahunan Anda", "Your annual review"), kind: "review" });
       return msgs.reverse();
@@ -563,6 +618,7 @@
       return `
         <div data-scene="desk-${tab}" class="stack">
           ${this.jcTopBar(story, co, (() => { const d = this.jcDone(story); const k = d.indexOf(false); return `<span class="jc-when-chip">${!this.jcWarmupDone(story) ? this.l("Minggu 1", "Week 1") : k < 0 ? this.l("Tahun 2", "Year 2") : this.esc(this.t(window.JOB_CAREER_DATA.COMMON.levelWhen[k]))}</span>`; })())}
+          <div class="jc-desk jc-enter" role="img" aria-label="${this.l("Meja kerja Anda", "Your desk")}" style="background-image:url('${this.jcDeskImg(story, msgs.some((m) => m.kind === "day" && !this.jdBest(story.id, m.d.id)))}')"></div>
           <nav class="jc-tabs jc-enter" role="tablist">${tabs.map(([k, label]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? "active" : ""}" onclick="app.jcSetTab('${k}')">${label}</button>`).join("")}</nav>
           ${body}
         </div>`;
@@ -577,8 +633,9 @@
           <ul class="jc-msg-list">
             ${msgs.map((m) => `
               <li><button class="jc-msg-item ${m === sel ? "active" : ""} ${st.read[m.id] ? "" : "unread"}" onclick="app.jcOpenMsg('${m.id}')">
-                ${this.jcAvatar(m.from)}
+                ${this.jcAvatar(m.from, "", m.mood)}
                 <span class="jc-msg-meta"><strong>${this.esc(m.from.name)}</strong><span>${this.esc(m.subject)}</span></span>
+                ${m.kind === "day" ? (this.jdBest(story.id, m.d.id) ? this.jdStarsHtml(this.jdStars(this.jdBest(story.id, m.d.id))) : `<span class="jc-pill hot">${this.l("Mendesak", "Urgent")}</span>`) : ""}
                 ${m.kind === "mission" ? (this.jobSimProofs[m.lv.missionId] ? `<span class="jc-pill done">✓</span>` : `<span class="jc-pill">${this.l("Tiket", "Ticket")}</span>`) : ""}
                 ${m.kind === "warmup" ? (this.jobSimProofs[m.w.missionId] ? `<span class="jc-pill done">✓</span>` : `<span class="jc-pill">${this.l("Tugas kecil", "Small task")}</span>`) : ""}
               </button></li>`).join("")}
@@ -592,7 +649,7 @@
       const C = window.JOB_CAREER_DATA.COMMON;
       const st = this.jcState(story.id);
       const mgr = this.jcPerson(co, co.manager);
-      const head = `<div class="jc-msg-head">${this.jcAvatar(m.from, "lg")}<div><strong>${this.esc(m.from.name)}</strong><div class="small muted">${this.esc(this.t(m.from.role))}</div></div></div><h3>${this.esc(m.subject)}</h3>`;
+      const head = `<div class="jc-msg-head">${this.jcAvatar(m.from, "xl", m.kind === "thanks" ? "happy" : m.mood)}<div><strong>${this.esc(m.from.name)}</strong><div class="small muted">${this.esc(this.t(m.from.role))}</div></div></div><h3>${this.esc(m.subject)}</h3>`;
       if (m.kind === "hr") return `${head}
         <p>${this.l(`Selamat datang di ${this.esc(co.name)}! Laptop Anda sudah siap di meja. Atasan Anda adalah ${this.esc(mgr.name)}.`, `Welcome to ${this.esc(co.name)}! Your laptop is ready on your desk. Your manager is ${this.esc(mgr.name)}.`)}</p>
         <p>${this.l("Masa percobaan Anda tiga bulan. Setelah itu, kenaikan jabatan mengikuti hasil kerja, bukan lama bekerja.", "Your probation is three months. After that, promotions follow results, not time served.")}</p>`;
@@ -610,6 +667,15 @@
             "Tiga tugas kecil minggu ini cocok untuk Level 0: Python dasar (Modul 0.0) dan satu query SQL (Modul 0.3). Sudah lancar Python dan SQL?",
             "This week's three small tasks fit Level 0: basic Python (Module 0.0) and one SQL query (Module 0.3). Already comfortable with Python and SQL?")}
             <button class="btn btn-sm btn-quiet" onclick="app.jcSkipWarmup('${story.id}')">${this.l("Lewati, langsung ke tiket besar pertama", "Skip to the first big ticket")}</button></p>`}`;
+      }
+      if (m.kind === "day") {
+        const best = this.jdBest(story.id, m.d.id);
+        return `${head}
+          <div class="small muted">${this.l("Hari kerja", "Work day")} · ${this.esc(this.t(m.d.when))} · ${this.l("sekitar 5 menit, tanpa kode", "about 5 minutes, no code")}</div>
+          <p>${this.inline(this.t(m.d.opening[0].text))}</p>
+          <p class="small"><strong>${this.l("Tujuan", "Goal")}:</strong> ${this.inline(this.t(m.d.goal))}</p>
+          ${best ? `<p>${this.jdStarsHtml(this.jdStars(best))} ${this.l("hasil terbaik", "best result")}: ${best}/100</p>` : ""}
+          <button class="btn btn-primary jc-cta" onclick="app.jcOpenMission('${story.id}','${m.d.id}')">${best ? this.l("Buka lagi", "Open again") : this.l("Saya periksa sekarang →", "I'll look into it now →")}</button>`;
       }
       if (m.kind === "mission") {
         const lv = m.lv;
@@ -673,7 +739,7 @@
       return `
         <div class="stack-sm jc-enter">
           <div class="jc-team">
-            ${Object.keys(co.people).map((k) => { const p = co.people[k]; return `<div class="jc-person">${this.jcAvatar(p, "lg")}<div><strong>${this.esc(p.name)}</strong><div class="small muted">${this.esc(this.t(p.role))}</div></div></div>`; }).join("")}
+            ${Object.keys(co.people).map((k) => { const p = this.jcPerson(co, k); return `<div class="jc-person">${this.jcAvatar(p, "xl")}<div><strong>${this.esc(p.name)}</strong><div class="small muted">${this.esc(this.t(p.role))}</div></div></div>`; }).join("")}
           </div>
           <details class="tryit-reveal" ${st.tasks.listen ? "" : "open"}>
             <summary>📝 ${this.l("Catatan rapat hari pertama", "Notes from the first-day meeting")}</summary>
@@ -837,7 +903,7 @@ python3 scripts/job_sim.py verify ${w.missionId} ${workDir}`)}</code></pre></div
       return `
         <div class="jc-whiteboard jc-enter">
           <div class="jc-wb-head"><span class="label">${this.l("Rapat desain · 14.00", "Design meeting · 14:00")}</span>
-            <span class="jc-wb-people">${this.jcAvatar(mgr, "sm")}${this.jcAvatar(reviewer, "sm")}<span class="jc-avatar sm" style="--av:#52525b">${this.l("A", "Y")}</span></span></div>
+            <span class="jc-wb-people">${this.jcAvatar(mgr, "sm")}${this.jcAvatar(reviewer, "sm")}${this.jcAvatar(this.jcMe(story.id), "sm")}</span></div>
           <h3>${this.inline(this.t(lv.padmGate.question))}</h3>
           <div class="jc-stickies">
             ${lv.padmGate.options.map((o, k) => {
@@ -846,7 +912,7 @@ python3 scripts/job_sim.py verify ${w.missionId} ${workDir}`)}</code></pre></div
             }).join("")}
           </div>
           ${sel ? `
-            <div class="jc-chat-msg reaction">${this.jcAvatar(sel.correct ? mgr : reviewer)}<div><div class="jc-chat-who"><strong>${this.esc((sel.correct ? mgr : reviewer).name)}</strong></div><p>${this.inline(this.t(sel.feedback))}</p></div></div>
+            <div class="jc-chat-msg reaction">${this.jcAvatar(sel.correct ? mgr : reviewer, "lg", sel.correct ? "happy" : "worried")}<div><div class="jc-chat-who"><strong>${this.esc((sel.correct ? mgr : reviewer).name)}</strong></div><p>${this.inline(this.t(sel.feedback))}</p></div></div>
             ${sel.correct
               ? `<button class="btn btn-primary jc-cta" onclick="app.jcStep('${lv.missionId}','ticket')">${this.l("Sepakat. Buat tiketnya →", "Agreed. Write the ticket →")}</button>`
               : `<p class="small muted">${this.l("Pilih pendekatan lain. Setiap pilihan yang salah sedikit menurunkan kepercayaan atasan.", "Pick another approach. Each wrong pick costs a little of your manager's trust.")}</p>`}` : `<p class="small muted">${this.l("Pilih satu pendekatan untuk diusulkan.", "Pick one approach to propose.")}</p>`}

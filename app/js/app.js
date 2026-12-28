@@ -3900,7 +3900,8 @@ Hello from KopiKu</code></pre>
     return `
       <div class="stack">
         ${started ? "" : `
-        <div class="card stack-sm">
+        <div class="card stack-sm hero-card">
+          <video class="hero-film" src="img/scenes/pipeline.mp4" poster="img/scenes/pipeline.webp" width="1200" height="400" muted loop playsinline ${window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "" : "autoplay"} aria-label="${this.l("Sebuah pipeline data: data dari kasir, aplikasi, dan file dikumpulkan, dibersihkan, disimpan di warehouse, lalu tampil di dasbor", "A data pipeline: data from a till, an app and files is collected, cleaned, stored in a warehouse and shown on a dashboard")}"></video>
           <span class="label">${t.roadmapBadge}</span>
           <h1>${t.roadmapHeroTitle}</h1>
           <p class="muted" style="max-width:720px;font-size:15px">${t.roadmapHeroDesc}</p>

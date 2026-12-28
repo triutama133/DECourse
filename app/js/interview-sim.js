@@ -339,7 +339,7 @@
           </div>
           <div class="jc-form is-enter" style="max-width:760px">
             <div class="row" style="gap:12px">
-              ${this.jcAvatar(who, "lg")}
+              ${this.jcAvatar(who, "xl", "happy")}
               <div>
                 <h2>${this.l("Persiapan Panel & Elevator Pitch", "Panel Briefing & Elevator Pitch")}</h2>
                 <div class="small muted">${this.esc(who.name)} · ${this.esc(this.t(who.role))}</div>
@@ -435,7 +435,7 @@
                   const active = pk === round.who;
                   return `
                     <div class="is-speaker-tile ${active ? "active" : ""}">
-                      ${this.jcAvatar(p, active ? "lg" : "")}
+                      ${this.jcAvatar(p, active ? "xl" : "lg", active ? "happy" : "calm")}
                       <div class="small" style="font-weight:600">${this.esc(p.name.split(" ")[0])}</div>
                       ${active ? `<span class="is-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>` : `<span class="small muted" style="font-size:10.5px">${this.l("Menyimak", "Listening")}</span>`}
                     </div>`;
@@ -537,7 +537,7 @@
             : this.l("Perlu memperkuat prinsip inti pada topik ini sebelum wawancara sungguhan.", "Needs deeper first-principles review on this pillar before the real loop.");
         return `
           <div class="is-vote-card is-enter">
-            <div class="row" style="gap:8px">${this.jcAvatar(person)}<div><strong>${this.esc(person.name)}</strong><div class="small muted">${this.esc(this.t(r.badge))}</div></div></div>
+            <div class="row" style="gap:8px">${this.jcAvatar(person, "lg")}<div><strong>${this.esc(person.name)}</strong><div class="small muted">${this.esc(this.t(r.badge))}</div></div></div>
             <span class="is-vote-pill ${cls}">${voteLabel} (${pts}/2)</span>
             <p class="small muted">${this.esc(note)}</p>
           </div>`;

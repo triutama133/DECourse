@@ -728,5 +728,8 @@
     }
   ];
 
+  // pictures: app/img/people/<track>-<person>-<mood>.webp (made by art/blender/people.py)
+  TRACKS.forEach((t) => Object.keys(t.people).forEach((k) => { t.people[k].img = `${t.id}-${k}`; }));
+
   root.INTERVIEW_SIM_DATA = { COMPETENCIES, TRACKS };
 })(window);

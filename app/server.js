@@ -19,7 +19,9 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon'
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4'
 };
 
 // ---- Optional offline AI tutor: the page cannot start programs, so these three endpoints start and stop `ollama serve`.
