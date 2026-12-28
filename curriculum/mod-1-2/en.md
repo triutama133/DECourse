@@ -11,6 +11,7 @@ why: Bootcamps teach pandas on a small, clean file. In production the same code 
 - Process files larger than memory with iterators and generators, and measure memory with tracemalloc
 - Make a job safe to run twice: atomic writes, deterministic output, retries only for transient errors
 - Write pytest tests with fixtures and parametrisation, including tests for memory use and failure behaviour
+- Work in Git with other people: branches, a merge conflict, and a rejected push, without losing anybody's work
 
 ## @prereq
 Modules 0.1, 0.2, and 1.1 (or basic Python: functions, loops, dictionaries, files, virtual environments, and exit codes). A virtual environment with `pip install -r labs/mod-1-2/requirements.txt`.
@@ -1229,6 +1230,162 @@ the names of everyone who reviewed it last year
 A reviewer cannot see data by reading code. The description should state the table's grain and contract, show counts or sample output, and say how the change was checked.
 :::
 
+## @lesson Git with a team: branches, conflicts and a rejected push
+In Module 0.1 you used Git alone. In a job, five people change the same project on the same day. Git handles that well, but three moments scare every beginner: the first **conflict**, the first **rejected push**, and the first "I lost my work". You will make all three happen here, on purpose, on your own computer. After that they are only routine.
+
+:::talk Two people change one line
+@teacher Ani and Budi both start from the same file. Ani changes the minimum order to 1000. Budi changes the same line to 5000. Both commit. Now their work must come together.
+@ask What should Git do with that line?
+@choice Keep the newest change, because newer is better | Then Ani's decision would disappear without a word, and nobody would know. Git never does that. Try again.
+@choice * Stop, and ask a person which one is right | Yes. Git can join changes in different places by itself. On the same line it cannot know what the team wants, so it stops and asks. That question is called a conflict.
+@choice Keep both lines, one after the other | The program would have two different minimums. Only a person can know which is right. Try again.
+@teacher A conflict is not an error and nothing is broken. It is Git asking you a question.
+:::
+
+### One change, one branch
+
+The team rule is simple: **nobody works on `main` directly**. `main` is what runs in production. For each change you make a branch, and when the change is ready it goes back to `main`.
+
+```bash
+git switch main
+git pull                         # start from the newest version
+git switch -c raise-minimum      # a new branch for this one change
+# ... edit, then:
+git add settings.py
+git commit -m "Reject orders under 5000"
+git push -u origin raise-minimum # send the branch, not main
+```
+
+Then you open a **pull request** (PR) on GitHub: "please pull my branch into main". A teammate reads it, the tests run, and only then it is merged. Keep a branch small and short: one idea, one or two days. A branch that lives for three weeks is where big conflicts grow.
+
+### What a conflict looks like
+
+When two branches changed the same line, `git merge` stops with this message:
+
+```text
+Auto-merging settings.py
+CONFLICT (content): Merge conflict in settings.py
+Automatic merge failed; fix conflicts and then commit the result.
+```
+
+Open the file. Git has written both versions into it:
+
+```text
+<<<<<<< HEAD
+MIN_TOTAL = 1000
+=======
+MIN_TOTAL = 5000
+>>>>>>> raise-minimum
+CURRENCY = "IDR"
+```
+
+Read it like this:
+
+- Between `<<<<<<< HEAD` and `=======`: the version on the branch **you are on** now.
+- Between `=======` and `>>>>>>> raise-minimum`: the version that is **coming in**.
+- Everything outside the marks: no conflict, already joined.
+
+Your job has four steps:
+
+1. **Decide** what the right text is. If you do not know, ask the person who wrote the other version. This is a question about the business, not about Git.
+2. **Edit** the file until it holds only the right text. Delete all three mark lines.
+3. **Run the tests.** Two changes that are each correct can be wrong together.
+4. `git add settings.py`, then `git commit`.
+
+If you feel lost in the middle, `git merge --abort` puts everything back to the moment before the merge. Nothing is lost.
+
+:::ask In the file above you are on `main`. Which version came from the branch `raise-minimum`?
+@options
+`MIN_TOTAL = 1000`, the upper one
+* `MIN_TOTAL = 5000`, the lower one
+both of them, one from each commit
+@why
+The upper part (`HEAD`) is where you are now, so `main`. The lower part carries the name of the branch that is coming in.
+:::
+
+:::drill python Never commit a conflict mark
+Beginners sometimes commit a file with the marks still inside, and the program breaks. Teams let a small check stop that. Write `has_conflict(text)`: return `True` when any line of the text **starts with** `<<<<<<<` or `>>>>>>>`, else `False`.
+@starter
+# write your function below this line
+
+@check
+defines("has_conflict") ## Define has_conflict(text).
+has_conflict("a = 1\n<<<<<<< HEAD\nb = 2\n") == True ## A line that starts with <<<<<<< is a conflict.
+has_conflict("b = 2\n>>>>>>> raise-minimum") == True ## A line that starts with >>>>>>> is a conflict too.
+has_conflict("a = 1\nb = 2\n") == False ## A clean file is fine.
+has_conflict("print('look at <<<<<<< this')") == False ## The mark must be at the start of the line.
+@hint
+Go through `text.splitlines()` and use `line.startswith(...)`. `startswith` accepts a tuple: `("<<<<<<<", ">>>>>>>")`.
+@solution
+def has_conflict(text):
+    for line in text.splitlines():
+        if line.startswith(("<<<<<<<", ">>>>>>>")):
+            return True
+    return False
+:::
+
+### The rejected push
+
+You commit, you push, and Git answers:
+
+```text
+ ! [rejected]        main -> main (fetch first)
+error: failed to push some refs
+```
+
+It means: a teammate pushed first, and the server has a commit that you do not have. Git refuses, because your push would throw that commit away. Get their work first, put yours on top, and push again:
+
+```bash
+git pull --rebase
+git push
+```
+
+`--rebase` takes your new commits off for a moment, adds the teammate's commits, and puts yours back on top. The history stays one straight line.
+
+Without `--rebase`, a new Git may stop with `fatal: Need to specify how to reconcile divergent branches`. That is the same question: join with an extra merge commit, or put mine on top? Choose once for your computer with `git config --global pull.rebase true`.
+
+> **Warning:** never answer a rejected push with `git push --force` on a shared branch. It does exactly what Git tried to prevent: it deletes your teammate's commits on the server. On your own branch, after a rebase, use `git push --force-with-lease`: it stops if somebody else has pushed there.
+
+:::ask Your push to a shared branch is rejected with "fetch first". What do you do?
+@options
+`git push --force`, because your version is newer
+delete the folder and clone the project again
+* `git pull --rebase`, run the tests, and push again
+@why
+The server has work you have not seen. Pull it, put yours on top, check that the two work together, then push. Force would delete the other person's commits.
+:::
+
+### "I lost my work"
+
+Almost never true. Git writes down every place your branch has been, also after a wrong `git reset --hard`. The list is called the **reflog**:
+
+```bash
+git reflog                       # find the line from before the mistake
+git reset --hard "HEAD@{1}"      # go back to that place
+```
+
+Two limits. The reflog lives only on your computer. And it knows only **commits**: an edit you never committed cannot come back. That is one more reason to commit small and often.
+
+> 🛠 **Try it (20 min, terminal).** Make your first conflict on purpose, in an empty practice folder:
+> 1. `git init -b main shop && cd shop`. Create `settings.py` with two lines, `MIN_TOTAL = 0` and `CURRENCY = "IDR"`, and commit it.
+> 2. `git switch -c raise-minimum`, change the first line to `MIN_TOTAL = 5000`, commit.
+> 3. `git switch main`, change the first line to `MIN_TOTAL = 1000`, commit.
+> 4. Before you type it, say what will happen: `git merge raise-minimum`.
+> 5. Look at the file and at `git status`. Then run `git merge --abort` and look at the file again.
+> 6. Merge once more, and this time solve it: keep 5000, delete the marks, `git add settings.py`, `git commit -m "Merge raise-minimum: keep 5000"`.
+> 7. Look at your work with `git log --oneline --graph`. Then "lose" it with `git reset --hard HEAD~1`, find it in `git reflog`, and bring it back with `git reset --hard "HEAD@{1}"`.
+>
+> **You should see:** in step 4 `CONFLICT (content): Merge conflict in settings.py`, and in step 5 `both modified: settings.py`. After the abort the file says `MIN_TOTAL = 1000` again, without marks. In step 7 the graph shows two lines that split and come together in your merge commit; after the reset that commit is gone from the log, and after the last command it is back. Measured with Git 2.53.
+
+:::ask You ran `git reset --hard HEAD~1` and your last commit is gone from `git log`. What now?
+@options
+* find it in `git reflog` and reset back to it
+write it again, a hard reset deletes for ever
+ask GitHub support for a copy of the commit
+@why
+The commit still exists; only the branch name moved away from it. The reflog shows where the branch was before. Work that was never committed is a different case: that is really gone.
+:::
+
 ## @lab Lab: a validated, streaming, idempotent ETL
 Build the production version of the cleaning job from Module 0.2. It reads the dirty KopiKu orders, validates each row with a Pydantic model, writes good rows and quarantined rows to separate files, never holds the file in memory, can be run twice safely, and signals success or failure with its exit code. Tests are written for you, and they check behaviour (memory, repeat runs, failures), not just values.
 
@@ -1366,6 +1523,14 @@ Never convert an error into a missing value without counting it. Silent coercion
 - [ ] `to_numeric` changes the original CSV file on disk, which corrupts later reads of the data
 
 > The error is converted into a missing value that later aggregations ignore. Count the NaNs and fail or quarantine instead of coercing silently.
+
+### `git push` answers `[rejected] main -> main (fetch first)`. What should you do?
+- [ ] Run `git push --force`, because your computer has the newest version of the files
+- [ ] Delete the folder, clone the project again and write your changes a second time
+- [x] Run `git pull --rebase`, repair a conflict if there is one, and then push again
+- [ ] Wait until the others have finished their work, because then the push is accepted
+
+> Somebody pushed before you, so GitHub has commits you do not have. Pulling with rebase puts your commits on top of theirs. A forced push would delete their work from the shared branch.
 
 ## @resources
 - [Pydantic documentation](https://docs.pydantic.dev/latest/)

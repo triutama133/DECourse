@@ -12,6 +12,8 @@ why: Tutorials test SELECT and WHERE on a few rows. In production a query that r
 - Write a recursive CTE for hierarchies and know how it terminates
 - Read a PostgreSQL EXPLAIN ANALYZE plan, find the slow step, and design the fewest indexes that fix it
 - Translate a query between SQLite, PostgreSQL, DuckDB and the cloud warehouses, and recognise the dialect differences that silently change an answer
+- Explain what goes wrong when two people change the same row, and prevent it with transactions, locks and the right isolation level
+- Hear which of seven patterns is hidden in an interview question, and say the grain, the ties and the missing days before typing
 
 ## @prereq
 Module 0.3 (joins, GROUP BY, NULL, CTEs). You can prototype Part A in the browser SQL Sandbox; to complete the module and generate a proof code, save all 10 Part A queries in `labs/mod-1-3/answers.sql` (checked with Python's built-in SQLite), complete Part B in PostgreSQL (an embedded copy is installed by `pip`, so Docker is optional), and run `python3 scripts/prove.py mod-1-3`.
@@ -941,24 +943,56 @@ events with items are counted twice by definition
 A plain join with json_each yields one row per array element, so an event with no items has nothing to join to and disappears. Use a LEFT JOIN when you are counting events rather than line items.
 :::
 
-## @part Performance and interviews
+## @part Performance: how joins run
 
-## @lesson Cost-based optimizer join operators, MVCC VACUUM, Sargable tuning, and the 7 SQL interview patterns {optional}
+## @lesson How a join really runs, and why old statistics hurt {optional}
+You write `JOIN`. The database then chooses **how** to do the work. There are only three ways, and once you know them, a slow plan starts to make sense. This is an extra lesson: skip it on your first pass if you like.
 
-When you inspect an `EXPLAIN ANALYZE` plan in PostgreSQL, Spark, Snowflake, or BigQuery, the **Cost-Based Optimizer (CBO)** does not just decide whether to use an index: it also chooses the physical algorithm used to join two tables:
+### Three ways to match two lists
 
-| Physical Join Operator | How It Works Under the Hood | Complexity & Memory Profile | When the Optimizer Picks It (and When It Goes Wrong) |
-|---|---|---|---|
-| **Nested Loop Join** | For each row in the outer table, probes the inner table (either a full scan or an index lookup). | O(N × M) without index; O(N log M) with inner B-Tree index. Near-zero memory. | Best when the outer table is tiny (< 1,000 rows) and the inner join key is indexed. **Disaster** when stale `ANALYZE` statistics trick the CBO into thinking a 5M-row table has 10 rows! |
-| **Hash Join** | Reads the smaller table (*build side*) into an in-memory hash table on the join key, then streams the larger table (*probe side*) through it in one pass. | O(N + M) CPU time; requires O(size of the build table) RAM (`work_mem`). | The default workhorse for large equijoins (`ON a.id = b.id`). **Danger:** If the build table exceeds `work_mem` / executor RAM, it **spills to disk** in multi-batch passes (`Batches: 16` in Postgres `EXPLAIN`). |
-| **Sort-Merge Join** | Sorts both tables on the join key (or reads them pre-sorted from a B-Tree index / clustered table) and zips them together in lockstep. | O(N log N + M log M) if unsorted; O(N + M) if already sorted/clustered. | Best for very large inputs that are already sorted on the key, or when neither side fits in memory. PostgreSQL uses it only for equality conditions; an inequality join (`<=`, `>=`) falls back to a nested loop. |
+You have a list of orders and a list of customers on paper. You must write the customer's name on every order. How would you do it?
 
-**PostgreSQL MVCC Dead Tuples, `VACUUM`, and `ANALYZE`.** In PostgreSQL, an `UPDATE` or `DELETE` does not overwrite the old row in place; under **Multi-Version Concurrency Control (MVCC)**, PostgreSQL writes a brand-new row version (*tuple*) and marks the old one as a **dead tuple** so concurrent readers see a consistent snapshot. If a staging table receives 500,000 updates a day and `autovacuum` lags behind, the table bloats to several times its true size (slowing sequential scans) and column statistics go stale. Running `VACUUM` reclaims dead-tuple space for reuse; running `ANALYZE` refreshes the histogram and cardinality estimates that the CBO relies on to avoid disastrous Nested Loop Joins.
+- **Look up one by one (nested loop).** Take one order, search its customer, take the next order. Perfect for 5 orders. Terrible for 5 million, unless the customer list has an index, and even then it is many small trips.
+- **Make a quick list first (hash join).** Put the smaller list into memory, in boxes by customer number. Then go through the big list once, and open the right box each time. This is the normal way for two big tables.
+- **Sort both and walk together (sort-merge join).** Sort both lists by customer number and go down both with two fingers. Good when they are already sorted, or when nothing fits in memory.
 
-**"Before vs. After" Sargable Slow-Query Refactoring Clinic.** A predicate is **Sargable (*Search Argument Able*)** when the database engine can push it directly into a B-Tree index seek or columnar micro-partition zone map without evaluating a function on every row:
+| Name in the plan | Good when | Goes wrong when |
+|---|---|---|
+| Nested Loop | one side has few rows and the other has an index | the database **thought** there were 10 rows, and there are 5 million |
+| Hash Join | two big tables, joined with `=` | the smaller side does not fit in memory: it **spills** to disk (`Batches: 16` in PostgreSQL's plan) |
+| Merge Join | both sides are already sorted | both must be sorted first, only for this query |
+
+### The database guesses, and the guess can be old
+
+Which way is cheapest depends on the number of rows. The database cannot count them for every query, so it keeps notes: **statistics**. The part that reads the notes and picks the cheapest plan is the **cost-based optimizer**.
+
+After a big load, the notes are old. The database still believes the table has 10 rows, picks "look up one by one", and your two-second query runs for an hour. The repair is one word:
 
 ```sql
--- ❌ SLOW (about 32 s on 300,000 orders in SQLite: correlated subquery + functions on the columns)
+ANALYZE orders;     -- count again and write new notes
+```
+
+In `EXPLAIN ANALYZE`, compare `rows=` in the guess with `rows=` in the actual part. If they are 1,000 times apart, start with `ANALYZE`.
+
+### Old versions of a row: VACUUM
+
+PostgreSQL does not overwrite a row on `UPDATE`. It writes a new version and keeps the old one for a while, so that somebody who is still reading sees a steady picture (this is called **MVCC**). The old versions are **dead rows**. `VACUUM` makes their space free again. PostgreSQL does this by itself (`autovacuum`), but a table that gets hundreds of thousands of updates a day can grow faster than the cleaning. Then every full scan reads mostly dead rows.
+
+:::ask A query was fast yesterday. Last night you loaded 5 million rows. Today it takes an hour, and the plan shows a nested loop that expected 10 rows. What do you try first?
+@options
+rewrite the whole query with a new join
+* run `ANALYZE` so the guess is new again
+buy a database server with more memory
+@why
+The plan expected 10 rows and got millions: the statistics are from before the load. `ANALYZE` renews them, and the optimizer can then choose a hash join by itself.
+:::
+
+### One slow query, repaired
+
+You know from Lesson 7 that a function around a column hides the index. Interviewers use the word **sargable** for a condition that **can** use the index. Here the same mistake is hidden inside a subquery that runs again for every customer:
+
+```sql
+-- SLOW: about 32 s on 300,000 orders in SQLite
 SELECT c.customer_id, c.city,
        (SELECT SUM(o.total_idr) FROM orders o
         WHERE o.customer_id = c.customer_id
@@ -966,7 +1000,7 @@ SELECT c.customer_id, c.city,
           AND LOWER(o.status) = 'paid') AS jan_paid_idr
 FROM customers c;
 
--- ✅ FAST (about 19 ms on the same data: range seek on index (status, order_ts, customer_id) + one pre-aggregated CTE)
+-- FAST: about 19 ms on the same data
 WITH jan_paid AS (
     SELECT customer_id, SUM(total_idr) AS jan_paid_idr
     FROM orders
@@ -980,17 +1014,7 @@ FROM customers c
 LEFT JOIN jan_paid j ON j.customer_id = c.customer_id;
 ```
 
-**The 7 Canonical 45-Minute SQL Live-Coding Interview Blueprints.** Nearly every Data Engineering SQL technical screen tests a variation of these seven templates. Before writing a single `SELECT`, always state to the interviewer: **(1) the output grain**, **(2) how ties are broken**, and **(3) what happens on `NULL`s or missing dates**:
-
-| # | Canonical SQL Interview Blueprint | Core SQL Skeleton & Edge-Case Guard |
-|---|---|---|
-| **1** | **Deterministic Deduplication / Latest State** | `QUALIFY ROW_NUMBER() OVER (PARTITION BY entity_id ORDER BY updated_at DESC, event_id DESC) = 1` (Always include a unique tie-breaker column after `updated_at`!). |
-| **2** | **Sessionization (30-Min Inactivity Gap)** | `LAG(event_ts) OVER (PARTITION BY user_id ORDER BY event_ts)` → flag `CASE WHEN diff_min > 30 OR prev_ts IS NULL THEN 1 ELSE 0 END AS is_new` → outer `SUM(is_new) OVER (PARTITION BY user_id ORDER BY event_ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)` creates `session_id`. |
-| **3** | **Consecutive Streak / Gaps & Islands** | Deduplicate to distinct `(user_id, active_date)` first! Then subtract `DATE(active_date, '-' || ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY active_date) || ' days') AS island_anchor`; rows in the same consecutive streak share the exact same `island_anchor`. |
-| **4** | **Point-in-Time (`ASOF`) / SCD2 Attribution** | Join fact to dimension with `f.event_ts >= d.effective_from AND f.event_ts < COALESCE(d.effective_to, '9999-12-31')` (or picking `ROW_NUMBER() ... ORDER BY d.updated_at DESC = 1` where `d.updated_at <= f.event_ts`). Prevents future label leakage! |
-| **5** | **Rolling 7-Day Window on Sparse Dates** | Generate a continuous calendar `date_spine` first, `LEFT JOIN` daily aggregates (`COALESCE(rev, 0)`), then use `AVG(rev) OVER (PARTITION BY store_id ORDER BY dt ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)` so a missing Tuesday isn't skipped by row count. |
-| **6** | **Cohort Retention Matrix (`Month 0..N`)** | CTE 1: `first_month = MIN(order_month) OVER (PARTITION BY user_id)`. CTE 2: `month_num = date_diff('month', first_month, order_month)` (DuckDB; `DATEDIFF('month', ...)` in Snowflake/T-SQL). Final: `COUNT(DISTINCT user_id) * 100.0 / MAX(cohort_size)` grouped by `(first_month, month_num)`. |
-| **7** | **Multi-Fact Fan-Out Prevention** | Never join `accounts` to `transfers` (1:N) and `chargebacks` (1:M) in the same `FROM` clause (5 × 3 = 15 rows!). Pre-aggregate `transfers_by_account` and `chargebacks_by_account` into separate CTEs at the `account_id` grain first, then `LEFT JOIN` both to `accounts`. |
+Two changes did it: the columns stand **bare** in the `WHERE` (so the index on `status, order_ts, customer_id` can be used), and the orders are summed **once**, not once per customer.
 
 > 🛠 **Try it (20 min, Python with `sqlite3`).** Build a test table: 2,000 customers and 300,000 orders with random `order_ts` between 2025-07-01 and 2026-06-30 (ISO text), random statuses (`paid` three times as likely as `cancelled` or `refunded`) and amounts, and create the index `(status, order_ts, customer_id)` before running `ANALYZE`. Run `EXPLAIN QUERY PLAN` on the slow and fast queries above and find the line for `orders` in each. Then time both and check that they return the same total.
 >
@@ -1071,6 +1095,300 @@ both are kept, because the text is not an exact match
 the query fails with a collation error
 @why
 SQL Server's default collation is case-insensitive (CI), so 'cancelled', 'Cancelled' and 'CANCELLED' are all equal. PostgreSQL and DuckDB compare case-sensitively, so the same query counts differently there.
+:::
+
+## @part Two people at once, and interviews
+
+## @lesson Two people, one row: transactions and locks
+So far you were alone in the database. In a real company, a cashier, an app and your pipeline touch the same table in the same second. Some of the most expensive data mistakes happen exactly there, and they give **no error message**. This lesson makes them happen in front of you.
+
+### A transaction: all of it, or nothing
+
+A **transaction** is a group of changes that belong together. A sale changes two tables: the order is written and the stock goes down. If the computer stops between the two, you have an order without coffee.
+
+```sql
+BEGIN;
+INSERT INTO orders (order_id, product, qty) VALUES (501, 'Gayo', 1);
+UPDATE stock SET qty = qty - 1 WHERE product = 'Gayo';
+COMMIT;      -- both changes become real, together
+```
+
+- `COMMIT` makes all changes final.
+- `ROLLBACK` throws them all away, as if nothing had happened. The database does the same by itself when the connection breaks before `COMMIT`.
+
+Interviewers call the four promises of a transaction **ACID**. In plain words:
+
+| Letter | Name | The promise |
+|---|---|---|
+| A | Atomicity | All the changes, or none of them |
+| C | Consistency | The rules of the table (keys, NOT NULL, CHECK) are true before and after |
+| I | Isolation | Others do not see your half-finished work |
+| D | Durability | After `COMMIT` it survives a power cut |
+
+### The lost update
+
+:::talk Ten bags of coffee
+@teacher The stock of Gayo is 10. Ani and Budi each sell one bag, at the same moment. Their program reads the stock, subtracts one in Python, and writes the result back.
+@ask Both read 10 before either of them writes. What is the stock afterwards?
+@choice 8, because two bags were sold | That is the truth, but not what the table says. Look at what each one writes: both calculated from 10. Try again.
+@choice * 9: both write 9, and one sale disappears | Yes. The second write covers the first one. The database did exactly what it was told, so there is no error. This is called a lost update.
+@choice 10, because the two writes cancel each other | Both write 9, so the number does go down, but only by one. Try again.
+@teacher Watch it line by line below. The same thing happens with two pipelines that read a total and write it back.
+:::
+
+:::trace One sale disappears
+@code
+stock = 10
+ani_read = stock
+budi_read = stock
+stock = ani_read - 1
+stock = budi_read - 1
+print(stock)
+@notes
+3 | Budi reads **before** Ani has written. He also sees 10.
+5 | Budi writes his own answer, calculated from the old 10. Ani's sale is covered.
+6 | Two bags are gone from the shelf. The computer says one.
+:::
+
+### Three ways to repair it
+
+**1. Let the database calculate.** One statement reads and writes in one move, and the database lets only one person at a time change a row. This is the first choice whenever it is possible:
+
+```sql
+UPDATE stock SET qty = qty - 1 WHERE product = 'Gayo';
+```
+
+**2. Lock the row while you think.** Sometimes Python must decide something between reading and writing. Then say so when you read:
+
+```sql
+BEGIN;
+SELECT qty FROM stock WHERE product = 'Gayo' FOR UPDATE;   -- nobody else can change this row now
+-- ... decide ...
+UPDATE stock SET qty = 9 WHERE product = 'Gayo';
+COMMIT;                                                     -- the lock is released
+```
+
+Budi's `SELECT ... FOR UPDATE` now **waits** until Ani commits, and then reads 9, not 10.
+
+**3. Let the database refuse, and try again.** With a stricter isolation level (below), PostgreSQL stops the second write with `could not serialize access due to concurrent update`. Your program must then run the whole transaction again.
+
+:::drill sql Let the database calculate
+The price of product `1` goes up by 5000 rupiah. Write one `UPDATE` on `products` that is safe when two people do it at the same time: calculate from the column itself, do not write the finished number.
+@data kopiku
+@verify
+SELECT product_id, price_idr FROM products ORDER BY product_id
+@starter
+-- write your statement below this line
+
+@check
+/price_idr\s*=\s*price_idr\s*\+/ ## Calculate from the column: `price_idr = price_idr + ...`.
+/where/ ## Change only product 1: you need a WHERE.
+@hint
+`UPDATE products SET price_idr = price_idr + 5000 WHERE ...`
+@solution
+UPDATE products SET price_idr = price_idr + 5000 WHERE product_id = 1;
+:::
+
+### Deadlock: each waits for the other
+
+Ani has changed the row of Gayo and now wants Toraja. Budi has changed Toraja and now wants Gayo. Both wait, for ever. PostgreSQL notices this after about one second and stops one of them with `deadlock detected`; the other one goes on.
+
+Two habits prevent most deadlocks: always change rows **in the same order** (for example sorted by key), and keep transactions **short**. And because it can still happen, the program that was stopped must simply try again.
+
+:::ask Two jobs update many products at the same time, and sometimes one stops with `deadlock detected`. What helps?
+@options
+give the database server more memory to work
+* let both jobs update in order of product id
+put a one-second pause between the updates
+@why
+A deadlock needs two jobs that take the same locks in a different order. With the same order, the second job only waits a moment and then continues. A pause makes the locks last longer, which is worse.
+:::
+
+### Two reads, two answers
+
+Your report reads the stock table twice in one transaction: once for the total, once for the details. Between the two, somebody commits a change. Do both reads fit together? That depends on the **isolation level**:
+
+| Level in PostgreSQL | What you see | Use it for |
+|---|---|---|
+| `READ COMMITTED` (the default) | Every statement sees the newest committed data. Two reads can differ. | Short, normal work |
+| `REPEATABLE READ` | A photo from the first statement: every read sees the same moment. | Reports, and copying several tables that must fit together |
+| `SERIALIZABLE` | The result is as if the transactions ran one after the other. Some are refused and must run again. | Money rules over several rows |
+
+The names are the same in other databases, but the details differ. Check the manual of the one you use.
+
+### What this means for your pipeline
+
+- **Copy tables that belong together in one `REPEATABLE READ` transaction.** Otherwise you copy `orders` at 01:00 and `order_items` at 01:05, and some items belong to orders you do not have.
+- **Load in one transaction.** Delete the day and insert the day between one `BEGIN` and `COMMIT`. Readers see the old day or the new day, never an empty one.
+- **Never leave a transaction open.** Even a `SELECT` holds a light lock until the transaction ends. An `ALTER TABLE` must wait for it, and everybody who comes after the `ALTER TABLE` waits too: the whole shop stands still because one notebook was left open. Look for `idle in transaction` in `pg_stat_activity`.
+- **Set `lock_timeout` before you change a busy table.** `SET lock_timeout = '2s';` makes your `ALTER TABLE` give up instead of stopping everybody.
+
+> 🛠 **Try it (20 min, PostgreSQL).** Be two people at once. Start PostgreSQL in Docker (the same container as in the lab of this module), then run the script `labs/tryit/two_people.py`. If Docker says the name `kopiku-pg` is already in use, you have the container: `docker start kopiku-pg`. It opens two connections, Ani and Budi, and shows the five situations of this lesson. **Before you run it**, open the file, read each part, and write down the number you expect.
+> ```bash
+> docker run -d --name kopiku-pg -e POSTGRES_PASSWORD=dev -p 5432:5432 pgvector/pgvector:pg16 -c wal_level=logical
+> export DATABASE_URL=postgresql://postgres:dev@localhost:5432/postgres
+> pip install "psycopg[binary]"
+> python3 labs/tryit/two_people.py
+> ```
+>
+> **You should see:** stock `9` in part 1 (one sale lost) and `8` in part 2. In part 3 Budi waited `1.0 s` and saw `9`. In part 4 one of the two got `deadlock detected`, and the stock is `9 and 9`: only one of the two transactions counted, completely. In part 5 `READ COMMITTED` reads `20` and then `10`, and `REPEATABLE READ` reads `20` twice. Measured with PostgreSQL 16 and psycopg 3.3.
+
+:::ask You copy `orders` and `order_items` from the shop's database every night. Some items have no order. What repairs it?
+@options
+copy the two tables at the same time in two jobs
+delete the items that have no order after loading
+* read both in one `REPEATABLE READ` transaction
+@why
+The shop keeps selling while you copy. One `REPEATABLE READ` transaction gives you a photo of one moment, so the two tables fit together. Deleting the items only hides real sales.
+:::
+
+## @lesson SQL interviews: hear the pattern in the question
+A SQL interview looks like endless different questions. It is not. Most of them are one of seven patterns in other clothes, and you already know three from this module. One more comes in Module 1.4. In this lesson you learn to **hear** the pattern, and you practise the other three.
+
+| When you hear... | The pattern | Where |
+|---|---|---|
+| "the latest status of each order", "remove duplicates" | `ROW_NUMBER()` per key, keep number 1. Sort by time **and** a unique id, or equal times give a random winner | Lesson 3 |
+| "visits, with a new one after 30 quiet minutes" | `LAG`, mark a new start, running sum | Lesson 4 |
+| "the longest streak", "days in a row" | `DISTINCT` days first, then date minus row number | Lesson 4 |
+| "the price or tier at that time" | join with a date range (as-of) | Module 1.4, Lesson 5 |
+| "every day", "also days without sales" | a calendar first, then `LEFT JOIN` | here, 1 |
+| "how many came back?" | first day per person, then days since | here, 2 |
+| "totals from two detail tables" | sum each one first, then join | here, 3 |
+
+### Before you type: three sentences out loud
+
+An interviewer listens to how you think. Say these three sentences first. They also save you from the wrong query:
+
+1. "The result has **one row per** ..."
+2. "If two rows are equal, I choose by ..."
+3. "A missing value or an empty day becomes ..."
+
+### 1. Every day, also the empty ones
+
+:::talk The missing Tuesday
+@teacher Your manager asks for the number of orders per day from 10 to 16 January. You write `GROUP BY order_date`, and the result has only 3 rows.
+@ask Where are the other four days?
+@choice The database had an error on those days | Nothing is wrong with the data. Think about what `GROUP BY` makes groups from. Try again.
+@choice * There were no orders, so there is no row to group | Yes. `GROUP BY` cannot invent a day that is not in the table. You must bring the days yourself.
+@choice `GROUP BY` shows at most three groups | There is no such limit. Try again.
+@teacher A calendar with every day goes on the left side, and the orders join it. An average over "7 days" is also wrong without this: it would divide by 3.
+:::
+
+:::sqlsteps A calendar first
+@data kopiku
+@stage 1. Only days that have orders
+SELECT order_date AS day, COUNT(*) AS orders FROM orders WHERE order_date BETWEEN '2026-01-10' AND '2026-01-16' GROUP BY order_date ORDER BY day
+@say
+Three rows. The four quiet days are invisible.
+@stage 2. The calendar: a recursive CTE makes every day
+WITH RECURSIVE cal(day) AS (SELECT '2026-01-10' UNION ALL SELECT date(day, '+1 day') FROM cal WHERE day < '2026-01-16') SELECT day FROM cal
+@say
+Seven rows, one per day. No order was needed for that.
+@stage 3. Join the orders to the calendar and count
+WITH RECURSIVE cal(day) AS (SELECT '2026-01-10' UNION ALL SELECT date(day, '+1 day') FROM cal WHERE day < '2026-01-16') SELECT cal.day, COUNT(o.order_id) AS orders FROM cal LEFT JOIN orders o ON o.order_date = cal.day GROUP BY cal.day ORDER BY cal.day
+@say
+`COUNT(o.order_id)` counts only real orders, so an empty day gives 0. `COUNT(*)` would give 1, because the calendar row itself is there.
+:::
+
+:::drill sql Revenue on every day
+Show `day` and `revenue_idr` for **every** day from `2026-01-15` to `2026-01-20`, in date order. Revenue is `SUM(qty * unit_price_idr)` over all orders of that day, whatever their status. A day without orders shows `0`, not NULL.
+@data kopiku
+@names
+@ordered
+@starter
+WITH RECURSIVE cal(day) AS (
+  SELECT '2026-01-15'
+  UNION ALL
+  SELECT date(day, '+1 day') FROM cal WHERE day < '2026-01-20'
+)
+-- write your SELECT below this line
+
+@check
+/left\s+join/ ## Start from the calendar and use `LEFT JOIN`, so the empty days stay.
+/coalesce|ifnull/ ## Turn the NULL of an empty day into 0 with `COALESCE`.
+@hint
+`FROM cal LEFT JOIN orders o ON ... LEFT JOIN order_items i ON ...`, then `COALESCE(SUM(...), 0)` and `GROUP BY cal.day`.
+@solution
+WITH RECURSIVE cal(day) AS (
+  SELECT '2026-01-15'
+  UNION ALL
+  SELECT date(day, '+1 day') FROM cal WHERE day < '2026-01-20'
+)
+SELECT cal.day, COALESCE(SUM(i.qty * i.unit_price_idr), 0) AS revenue_idr
+FROM cal
+LEFT JOIN orders o ON o.order_date = cal.day
+LEFT JOIN order_items i ON i.order_id = o.order_id
+GROUP BY cal.day
+ORDER BY cal.day;
+:::
+
+### 2. Who came back?
+
+**Retention** asks: of the people who started together, how many were still here on day 1, day 2, day 3? A group that started together is called a **cohort**. Two small steps: find each person's first day, then count the days since that day.
+
+:::drill sql Count who is still here
+The table `logins` has `user_id` and `login_date`. Show `day_num` (days since that user's **first** login, a whole number) and `users` (how many **different** users logged in on that day number), sorted by `day_num`. Day 0 is the first login itself.
+@data logins
+@names
+@ordered
+@starter
+-- write your query below this line
+
+@check
+/min\s*\(/ ## Find each user's first day with `MIN(login_date)`.
+/count\s*\(\s*distinct/ ## Count different users: `COUNT(DISTINCT user_id)`.
+@hint
+First a CTE with `MIN(login_date)` per user. Join it back to `logins`. The days between two dates: `CAST(julianday(a) - julianday(b) AS INTEGER)`.
+@solution
+WITH first_day AS (
+  SELECT user_id, MIN(login_date) AS d0 FROM logins GROUP BY user_id
+)
+SELECT CAST(julianday(l.login_date) - julianday(f.d0) AS INTEGER) AS day_num,
+       COUNT(DISTINCT l.user_id) AS users
+FROM logins l JOIN first_day f ON f.user_id = l.user_id
+GROUP BY day_num
+ORDER BY day_num;
+:::
+
+In an interview, say the next step too: divide by the number of users on day 0 to get a percentage. And warn about the newest cohort: people who started yesterday **cannot** have a day 7 yet, so do not show them as 0%.
+
+### 3. Totals from two detail tables
+
+For each customer you want the money for goods (in `order_items`, one row per line) and the shipping fees (in `orders`, one row per order). Join first and sum later, and a fee is counted once **per line**. Sum each table to the size you need first, then join:
+
+:::drill sql Goods and shipping, both right
+Show `customer_id`, `goods_idr` and `shipping_idr` for every customer who has orders (all statuses), sorted by `customer_id`. `goods_idr` is the sum of `qty * unit_price_idr`; `shipping_idr` is the sum of `shipping_fee_idr`, each order counted once.
+@data kopiku
+@names
+@ordered
+@starter
+-- write your query below this line
+
+@check
+/group\s+by[\s\S]*group\s+by/ ## You need two sums at two sizes: per order first, then per customer.
+@hint
+Make a CTE with one row per order: `SELECT order_id, SUM(qty * unit_price_idr) AS goods FROM order_items GROUP BY order_id`. Join it to `orders` (now one row to one row), then group by customer.
+@solution
+WITH per_order AS (
+  SELECT order_id, SUM(qty * unit_price_idr) AS goods FROM order_items GROUP BY order_id
+)
+SELECT o.customer_id, SUM(p.goods) AS goods_idr, SUM(o.shipping_fee_idr) AS shipping_idr
+FROM orders o JOIN per_order p ON p.order_id = o.order_id
+GROUP BY o.customer_id
+ORDER BY o.customer_id;
+:::
+
+> 🛠 **Try it (30 min, paper and the SQL Sandbox).** Play the interview with yourself, or better with a friend. For each question: say the three sentences out loud, name the pattern, and only then type. Ten minutes per question. (1) "For each customer, the latest order and its status." (2) "For user 1 in `logins`, the longest streak of days in a row." (3) "Orders per day in January, also the days without orders, and the average per day."
+>
+> **You should see:** (1) 8 rows, one per customer who has ordered; customer 1 has order `115`, `shipped`. (2) `4` days, from 5 to 8 March. (3) 31 rows; the average is 18 / 31, about `0.58` orders per day. If you got 1.0, you divided by the days that had orders.
+
+:::ask "Show the average number of orders per day in January." Some days have no orders. What do you do first?
+@options
+* make a calendar with all 31 days of January
+group the orders by date and take the average
+remove the days that have an unusual number
+@why
+`GROUP BY` returns only days that exist in the table, so the average would leave out the zeros and be too high. The calendar brings the empty days back.
 :::
 
 ## @lab Lab: window-function puzzles and a PostgreSQL tuning exercise
@@ -1251,6 +1569,22 @@ Look at the plan, not at the server size. A function on an indexed column hides 
 - [ ] SQL Server's `<>` operator skips NULLs, while DuckDB's version counts them as cancelled
 
 > SQL Server's default collation (`..._CI_AS`) is case-insensitive, so `'CANCELLED' <> 'cancelled'` is false there and true in DuckDB, PostgreSQL, Spark and Snowflake. Normalise text before you compare.
+
+### Two programs read `qty = 10`, each subtracts 1 in Python and writes 9. What is the simplest repair?
+- [ ] Run both programs on a faster server, so that they no longer overlap in time
+- [x] Write `UPDATE stock SET qty = qty - 1`, so the database calculates by itself
+- [ ] Read the value twice in each program and continue only when both are equal
+- [ ] Add an index on the product column, so that each program finds its row faster
+
+> The mistake is the gap between reading and writing. One UPDATE that calculates from the column has no gap: the second one waits for the first and starts from 9.
+
+### Your report reads two tables that change all day, and the totals must fit together. What do you use?
+- [ ] Two separate transactions, one for each table, that start at the same second
+- [ ] `READ COMMITTED`, because it always shows the newest data that was committed
+- [ ] `FOR UPDATE` on every row of both tables, so that nobody can sell meanwhile
+- [x] One `REPEATABLE READ` transaction, so both reads see the same moment in time
+
+> READ COMMITTED gives every statement its own moment, so the two reads can differ. Locking all rows would stop the shop. One REPEATABLE READ transaction reads from one photo and blocks nobody who sells.
 
 ## @resources
 - [PostgreSQL docs: window functions tutorial](https://www.postgresql.org/docs/current/tutorial-window.html)

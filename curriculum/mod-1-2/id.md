@@ -11,6 +11,7 @@ why: Bootcamp mengajarkan pandas pada file kecil yang bersih. Di produksi, kode 
 - Memproses file yang lebih besar dari memori dengan iterator dan generator, serta mengukur memori dengan tracemalloc
 - Membuat job aman dijalankan dua kali: tulis atomik, keluaran deterministik, retry hanya untuk error sementara
 - Menulis tes pytest dengan fixture dan parametrisasi, termasuk tes untuk pemakaian memori dan perilaku saat gagal
+- Bekerja di Git bersama orang lain: branch, konflik merge, dan push yang ditolak, tanpa menghilangkan pekerjaan siapa pun
 
 ## @prereq
 Modul 0.1, 0.2, dan 1.1 (atau dasar Python: fungsi, loop, dictionary, file, virtual environment, dan exit code). Virtual environment dengan `pip install -r labs/mod-1-2/requirements.txt`.
@@ -347,7 +348,7 @@ class OrderRow(BaseModel):                 # class yang memperluas BaseModel (ia
 
 > 🛠 **Coba sendiri (10 menit, Python).** Di komputer Anda sendiri: buat `shapes.py` berisi dataclass `Order` (field `order_id: int` dan `total: int`), fungsi `shout(fn)` seperti di atas, dan dua baris di bagian bawah yang mencetak sebuah order dan memanggil fungsi yang di-decorate. Jalankan `python3 shapes.py`.
 >
-> **Yang harus Anda lihat:** order tercetak sebagai `Order(order_id=1001, total=150000)` dan hasil fungsi ber-decorator dalam huruf besar. Jika muncul `NameError: name 'dataclass' is not defined`, Anda lupa `from dataclasses import dataclass`.
+> **Seharusnya Anda melihat:** order tercetak sebagai `Order(order_id=1001, total=150000)` dan hasil fungsi ber-decorator dalam huruf besar. Jika muncul `NameError: name 'dataclass' is not defined`, Anda lupa `from dataclasses import dataclass`.
 
 ## @lesson Fungsi adalah nilai: lambda, kunci pengurutan, dan rekursi
 Fungsi di Python adalah nilai seperti angka atau teks. Anda bisa menyimpannya di variabel, memasukkannya ke list, dan menyerahkannya ke fungsi lain. Satu fakta itu menjelaskan `sorted(..., key=...)`, `lambda`, decorator (pelajaran sebelumnya), dan banyak kode data engineering. Pelajaran ini juga menunjukkan **rekursi**: fungsi yang memanggil dirinya sendiri, cara menelusuri data berkedalaman tak tentu, seperti JSON bersarang atau pohon folder.
@@ -493,7 +494,7 @@ Rekursi adalah alat yang tepat untuk pohon. Untuk list datar biasa, loop `for` l
 
 > 🛠 **Coba sendiri (10 menit, Python).** Di komputer Anda sendiri, dalam file `nested.py`, tempel sebuah dictionary bersarang kecil (pesanan palsu dengan `customer` dan `items`, tiap item berupa dictionary), lalu tulis `find_values` dan cetak setiap `sku` di dalamnya. Jalankan `python3 nested.py`.
 >
-> **Yang harus Anda lihat:** list semua nilai `sku`, di mana pun letaknya. Jika muncul `RecursionError`, sebuah panggilan rekursif tidak mendapat data yang lebih kecil: periksa base case Anda.
+> **Seharusnya Anda melihat:** list semua nilai `sku`, di mana pun letaknya. Jika muncul `RecursionError`, sebuah panggilan rekursif tidak mendapat data yang lebih kecil: periksa base case Anda.
 
 ## @lesson Validasi di batas dengan Pydantic
 Pipeline yang paling andal tidak mempercayai masukannya. Data melintasi sebuah **batas** (file, API, antrean) dan Anda mengubahnya dari "apa pun yang dihasilkan pengirim" menjadi "nilai yang bisa diandalkan kode saya". Lakukan sekali, di pintu; semua yang setelah pintu bisa mengasumsikan data bersih.
@@ -1229,6 +1230,162 @@ nama semua orang yang me-review kode itu tahun lalu
 Peninjau tidak bisa melihat data dari membaca kode. Deskripsi harus menyebut grain dan kontrak tabel, menunjukkan hitungan atau contoh keluaran, dan menjelaskan bagaimana perubahan dicek.
 :::
 
+## @lesson Git bersama tim: branch, konflik, dan push yang ditolak
+Di Modul 0.1 Anda memakai Git sendirian. Di tempat kerja, lima orang mengubah proyek yang sama pada hari yang sama. Git menanganinya dengan baik, tetapi ada tiga saat yang menakutkan setiap pemula: **konflik** pertama, **push yang ditolak** pertama, dan "pekerjaan saya hilang" pertama. Di sini Anda akan membuat ketiganya terjadi, dengan sengaja, di komputer Anda sendiri. Setelah itu semuanya hanya rutinitas.
+
+:::talk Dua orang mengubah satu baris
+@teacher Ani dan Budi mulai dari file yang sama. Ani mengubah pesanan minimum menjadi 1000. Budi mengubah baris yang sama menjadi 5000. Keduanya melakukan commit. Sekarang pekerjaan mereka harus digabung.
+@ask Apa yang sebaiknya Git lakukan dengan baris itu?
+@choice Menyimpan perubahan terbaru, karena yang baru lebih baik | Keputusan Ani akan hilang tanpa kabar, dan tidak ada yang tahu. Git tidak pernah melakukan itu. Coba lagi.
+@choice * Berhenti, lalu bertanya kepada manusia mana yang benar | Ya. Git dapat menggabungkan sendiri perubahan di tempat yang berbeda. Di baris yang sama, ia tidak tahu apa yang diinginkan tim, jadi ia berhenti dan bertanya. Pertanyaan itu disebut konflik.
+@choice Menyimpan kedua baris, satu di bawah yang lain | Programnya akan punya dua nilai minimum yang berbeda. Hanya manusia yang tahu mana yang benar. Coba lagi.
+@teacher Konflik bukan error dan tidak ada yang rusak. Itu hanya Git yang bertanya kepada Anda.
+:::
+
+### Satu perubahan, satu branch
+
+Aturan timnya sederhana: **tidak ada yang bekerja langsung di `main`**. `main` adalah yang berjalan di produksi. Untuk setiap perubahan Anda membuat branch, dan setelah siap, perubahan itu kembali ke `main`.
+
+```bash
+git switch main
+git pull                         # mulai dari versi terbaru
+git switch -c raise-minimum      # branch baru untuk satu perubahan ini
+# ... edit, lalu:
+git add settings.py
+git commit -m "Reject orders under 5000"
+git push -u origin raise-minimum # kirim branch-nya, bukan main
+```
+
+Lalu Anda membuka **pull request** (PR) di GitHub: "tolong tarik branch saya ke main". Rekan setim membacanya, tes berjalan, dan baru setelah itu digabung. Buat branch yang kecil dan berumur pendek: satu ide, satu atau dua hari. Branch yang hidup tiga minggu adalah tempat tumbuhnya konflik besar.
+
+### Seperti apa konflik itu
+
+Ketika dua branch mengubah baris yang sama, `git merge` berhenti dengan pesan ini:
+
+```text
+Auto-merging settings.py
+CONFLICT (content): Merge conflict in settings.py
+Automatic merge failed; fix conflicts and then commit the result.
+```
+
+Buka filenya. Git menuliskan kedua versi di dalamnya:
+
+```text
+<<<<<<< HEAD
+MIN_TOTAL = 1000
+=======
+MIN_TOTAL = 5000
+>>>>>>> raise-minimum
+CURRENCY = "IDR"
+```
+
+Cara membacanya:
+
+- Di antara `<<<<<<< HEAD` dan `=======`: versi di branch tempat **Anda berada** sekarang.
+- Di antara `=======` dan `>>>>>>> raise-minimum`: versi yang **akan masuk**.
+- Semua yang di luar tanda: tidak ada konflik, sudah digabung.
+
+Tugas Anda ada empat langkah:
+
+1. **Putuskan** teks mana yang benar. Kalau tidak tahu, tanyakan kepada orang yang menulis versi lainnya. Ini pertanyaan tentang bisnis, bukan tentang Git.
+2. **Edit** filenya sampai hanya berisi teks yang benar. Hapus ketiga baris tanda itu.
+3. **Jalankan tesnya.** Dua perubahan yang masing-masing benar bisa salah kalau digabung.
+4. `git add settings.py`, lalu `git commit`.
+
+Kalau Anda bingung di tengah jalan, `git merge --abort` mengembalikan semuanya ke saat sebelum merge. Tidak ada yang hilang.
+
+:::ask Di file tadi Anda berada di `main`. Versi mana yang datang dari branch `raise-minimum`?
+@options
+`MIN_TOTAL = 1000`, yang di atas
+* `MIN_TOTAL = 5000`, yang di bawah
+keduanya, satu dari setiap commit
+@why
+Bagian atas (`HEAD`) adalah tempat Anda berada, jadi `main`. Bagian bawah membawa nama branch yang akan masuk.
+:::
+
+:::drill python Jangan pernah commit tanda konflik
+Pemula kadang melakukan commit pada file yang masih berisi tanda konflik, dan programnya rusak. Tim memakai pemeriksaan kecil untuk mencegahnya. Tulis `has_conflict(text)`: kembalikan `True` jika ada baris yang **diawali** `<<<<<<<` atau `>>>>>>>`, selain itu `False`.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("has_conflict") ## Definisikan has_conflict(text).
+has_conflict("a = 1\n<<<<<<< HEAD\nb = 2\n") == True ## Baris yang diawali <<<<<<< adalah konflik.
+has_conflict("b = 2\n>>>>>>> raise-minimum") == True ## Baris yang diawali >>>>>>> juga konflik.
+has_conflict("a = 1\nb = 2\n") == False ## File yang bersih tidak apa-apa.
+has_conflict("print('look at <<<<<<< this')") == False ## Tandanya harus ada di awal baris.
+@hint
+Telusuri `text.splitlines()` dan pakai `line.startswith(...)`. `startswith` menerima tuple: `("<<<<<<<", ">>>>>>>")`.
+@solution
+def has_conflict(text):
+    for line in text.splitlines():
+        if line.startswith(("<<<<<<<", ">>>>>>>")):
+            return True
+    return False
+:::
+
+### Push yang ditolak
+
+Anda melakukan commit, lalu push, dan Git menjawab:
+
+```text
+ ! [rejected]        main -> main (fetch first)
+error: failed to push some refs
+```
+
+Artinya: rekan Anda sudah push lebih dulu, dan server punya commit yang belum Anda miliki. Git menolak, karena push Anda akan membuang commit itu. Ambil dulu pekerjaan mereka, letakkan pekerjaan Anda di atasnya, lalu push lagi:
+
+```bash
+git pull --rebase
+git push
+```
+
+`--rebase` melepas commit baru Anda sebentar, menambahkan commit rekan Anda, lalu memasang kembali commit Anda di atasnya. Riwayatnya tetap satu garis lurus.
+
+Tanpa `--rebase`, Git versi baru bisa berhenti dengan `fatal: Need to specify how to reconcile divergent branches`. Pertanyaannya sama: gabungkan dengan satu merge commit tambahan, atau letakkan milik saya di atas? Pilih sekali untuk komputer Anda dengan `git config --global pull.rebase true`.
+
+> **Peringatan:** jangan pernah menjawab push yang ditolak dengan `git push --force` di branch bersama. Perintah itu melakukan persis apa yang dicegah Git: menghapus commit rekan Anda di server. Di branch Anda sendiri, setelah rebase, pakai `git push --force-with-lease`: ia berhenti kalau orang lain sudah push ke sana.
+
+:::ask Push Anda ke branch bersama ditolak dengan "fetch first". Apa yang Anda lakukan?
+@options
+`git push --force`, karena versi Anda lebih baru
+hapus foldernya lalu clone proyeknya lagi
+* `git pull --rebase`, jalankan tes, lalu push lagi
+@why
+Server punya pekerjaan yang belum Anda lihat. Tarik dulu, letakkan pekerjaan Anda di atasnya, periksa apakah keduanya cocok, lalu push. Force akan menghapus commit orang lain.
+:::
+
+### "Pekerjaan saya hilang"
+
+Hampir tidak pernah benar. Git mencatat setiap tempat yang pernah ditempati branch Anda, juga setelah `git reset --hard` yang salah. Daftarnya bernama **reflog**:
+
+```bash
+git reflog                       # cari baris sebelum kesalahan
+git reset --hard "HEAD@{1}"      # kembali ke tempat itu
+```
+
+Ada dua batas. Reflog hanya ada di komputer Anda. Dan ia hanya mengenal **commit**: edit yang belum pernah di-commit tidak dapat kembali. Itu satu alasan lagi untuk commit kecil dan sering.
+
+> 🛠 **Coba (20 menit, terminal).** Buat konflik pertama Anda dengan sengaja, di folder latihan yang kosong:
+> 1. `git init -b main shop && cd shop`. Buat `settings.py` berisi dua baris, `MIN_TOTAL = 0` dan `CURRENCY = "IDR"`, lalu commit.
+> 2. `git switch -c raise-minimum`, ubah baris pertama menjadi `MIN_TOTAL = 5000`, commit.
+> 3. `git switch main`, ubah baris pertama menjadi `MIN_TOTAL = 1000`, commit.
+> 4. Sebelum mengetiknya, tebak apa yang akan terjadi: `git merge raise-minimum`.
+> 5. Lihat filenya dan `git status`. Lalu jalankan `git merge --abort` dan lihat filenya lagi.
+> 6. Merge sekali lagi, dan kali ini selesaikan: pertahankan 5000, hapus tandanya, `git add settings.py`, `git commit -m "Merge raise-minimum: keep 5000"`.
+> 7. Lihat hasilnya dengan `git log --oneline --graph`. Lalu "hilangkan" dengan `git reset --hard HEAD~1`, temukan di `git reflog`, dan kembalikan dengan `git reset --hard "HEAD@{1}"`.
+>
+> **Seharusnya Anda melihat:** di langkah 4 `CONFLICT (content): Merge conflict in settings.py`, dan di langkah 5 `both modified: settings.py`. Setelah abort, filenya berisi `MIN_TOTAL = 1000` lagi, tanpa tanda. Di langkah 7 grafiknya menunjukkan dua garis yang berpisah lalu bertemu di merge commit Anda; setelah reset commit itu hilang dari log, dan setelah perintah terakhir ia kembali. Diukur dengan Git 2.53.
+
+:::ask Anda menjalankan `git reset --hard HEAD~1` dan commit terakhir hilang dari `git log`. Lalu?
+@options
+* cari di `git reflog` lalu reset kembali ke sana
+tulis ulang, hard reset menghapus selamanya
+minta salinan commit itu ke dukungan GitHub
+@why
+Commit itu masih ada; hanya nama branch yang berpindah darinya. Reflog menunjukkan di mana branch berada sebelumnya. Pekerjaan yang belum pernah di-commit lain ceritanya: itu benar-benar hilang.
+:::
+
 ## @lab Lab: ETL tervalidasi, streaming, dan idempoten
 Bangun versi produksi dari job pembersihan di Modul 0.2. Ia membaca pesanan KopiKu yang kotor, memvalidasi tiap baris dengan model Pydantic, menulis baris baik dan baris karantina ke file terpisah, tidak pernah menahan file di memori, aman dijalankan dua kali, dan memberi sinyal sukses atau gagal lewat exit code-nya. Tesnya sudah ditulis untuk Anda, dan memeriksa perilaku (memori, eksekusi ulang, kegagalan), bukan hanya nilai.
 
@@ -1366,6 +1523,14 @@ Jangan pernah mengubah error menjadi nilai hilang tanpa menghitungnya. Koersi se
 - [ ] `to_numeric` mengubah file CSV asli di disk, yang merusak pembacaan data berikutnya
 
 > Error diubah menjadi nilai hilang yang diabaikan agregasi berikutnya. Hitung NaN-nya lalu gagal atau karantina, jangan koersi secara senyap.
+
+### `git push` menjawab `[rejected] main -> main (fetch first)`. Apa yang sebaiknya Anda lakukan?
+- [ ] Jalankan `git push --force`, karena komputer Anda punya versi file yang paling baru
+- [ ] Hapus foldernya, clone proyeknya lagi, lalu tulis perubahan Anda untuk kedua kalinya
+- [x] Jalankan `git pull --rebase`, perbaiki konflik kalau ada, lalu jalankan push sekali lagi
+- [ ] Tunggu sampai orang lain selesai bekerja, karena setelah itu push Anda akan diterima
+
+> Seseorang sudah push sebelum Anda, jadi GitHub punya commit yang belum Anda punya. Pull dengan rebase menaruh commit Anda di atas commit mereka. Push paksa akan menghapus pekerjaan mereka dari branch bersama.
 
 ## @resources
 - [Dokumentasi Pydantic](https://docs.pydantic.dev/latest/)

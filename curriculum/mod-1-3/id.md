@@ -12,6 +12,8 @@ why: Tutorial menguji SELECT dan WHERE pada beberapa baris. Di produksi, query y
 - Menulis CTE rekursif untuk hierarki dan tahu bagaimana ia berhenti
 - Membaca plan EXPLAIN ANALYZE PostgreSQL, menemukan langkah yang lambat, dan merancang index sesedikit mungkin yang memperbaikinya
 - Menerjemahkan query antara SQLite, PostgreSQL, DuckDB, dan warehouse cloud, serta mengenali perbedaan dialek yang diam-diam mengubah jawaban
+- Menjelaskan apa yang salah ketika dua orang mengubah baris yang sama, dan mencegahnya dengan transaksi, lock, dan isolation level yang tepat
+- Mendengar pola mana dari tujuh pola yang tersembunyi dalam pertanyaan wawancara, dan menyebutkan grain, nilai seri, serta hari yang kosong sebelum mengetik
 
 ## @prereq
 Modul 0.3 (join, GROUP BY, NULL, CTE). Anda dapat membuat prototipe Bagian A di SQL Sandbox browser; untuk menyelesaikan modul dan menghasilkan kode bukti penyelesaian, simpan kesepuluh query Bagian A di `labs/mod-1-3/answers.sql` (diperiksa dengan SQLite bawaan Python), selesaikan Bagian B di PostgreSQL (salinan tertanam dipasang oleh `pip`, jadi Docker opsional), lalu jalankan `python3 scripts/prove.py mod-1-3`.
@@ -870,7 +872,7 @@ GROUP BY ROLLUP (tier, city);
 > 2. `STATUS_CUBE` mengembalikan `status`, `payment_method`, dan `orders`: jumlah pesanan untuk setiap status dan metode bayar, untuk setiap status saja, untuk setiap metode saja, dan totalnya, memakai `CUBE`.
 > 3. `TIER_OR_METHOD` mengembalikan `tier`, `payment_method`, dan `orders`: jumlah pesanan per tier pelanggan dan, dalam hasil yang sama, per metode bayar, dan tidak ada yang lain, memakai `GROUPING SETS`.
 >
-> **Yang harus Anda lihat:** 15 baris untuk yang pertama, di antaranya Jakarta 760000 pada level 1, total akhir 2000000 pada level 2, dan, untuk pelanggan tanpa kota, satu baris detail (bank_transfer, 250000, level 0) diikuti subtotalnya (250000, level 1), yang hanya bisa dibedakan dari baris detail lewat `level`; 19 baris untuk yang kedua, berakhir dengan total 18; 7 baris untuk yang ketiga: Bronze 6, Gold 6, Silver 6, lalu bank_transfer 3, card 7, cod 3, dan ewallet 5.
+> **Seharusnya Anda melihat:** 15 baris untuk yang pertama, di antaranya Jakarta 760000 pada level 1, total akhir 2000000 pada level 2, dan, untuk pelanggan tanpa kota, satu baris detail (bank_transfer, 250000, level 0) diikuti subtotalnya (250000, level 1), yang hanya bisa dibedakan dari baris detail lewat `level`; 19 baris untuk yang kedua, berakhir dengan total 18; 7 baris untuk yang ketiga: Bronze 6, Gold 6, Silver 6, lalu bank_transfer 3, card 7, cod 3, dan ewallet 5.
 >
 > **Periksa:** `python3 labs/tryit/check.py 1.3-9 ~/practice` (file `rollup.py` Anda di `~/practice`). Ia menjalankan ketiga query Anda pada data KopiKu dan pada salinan yang diubah dengan kota baru, pelanggan tanpa kota, dan pesanan tanpa metode bayar, sehingga query yang hanya berhasil pada data hari ini akan gagal.
 
@@ -930,7 +932,7 @@ Dua perbedaan layak dilihat dua kali. `qty * price` berjalan di SQLite karena `-
 
 > 🛠 **Coba sendiri (25 menit, SQL Sandbox dengan dataset app_events).** Pilih dataset *Event aplikasi (payload JSON)* dan selesaikan **j-1** (ambil `user.id` dan `user.plan` dari payload), **j-2** (event per perangkat, dengan perangkat yang hilang ditampilkan sebagai `unknown`), **j-3** (satu baris per item beserta total barisnya), dan **j-4** (omzet per paket). Untuk j-3, pakai dulu join biasa lalu `LEFT JOIN`, dan hitung baris yang dikembalikan tiap versi. Lalu, di editor, coba `SELECT typeof(payload ->> '$.user.id') AS id_type, typeof(payload ->> '$.user.plan') AS plan_type FROM events` untuk membandingkan tipe hasil ekstraksinya (seharusnya Anda melihat `integer` dibanding `text`, dan `null` saat `plan` kosong).
 >
-> **Yang harus Anda lihat:** j-1 mengembalikan 7 baris dengan plan NULL untuk event 6; j-2 mengembalikan android 2, ios 2, unknown 2, web 1; j-3 mengembalikan 4 baris (event 1, 1, 3, dan 7), karena event 2, 4, 5, dan 6 tidak punya item; j-4 mengembalikan free 50000 dan pro 310000. Join biasa memberi 4 baris untuk j-3 dan `LEFT JOIN` memberi 8: 4 baris yang sama ditambah satu baris bernilai kosong untuk tiap event 2, 4, 5, dan 6.
+> **Seharusnya Anda melihat:** j-1 mengembalikan 7 baris dengan plan NULL untuk event 6; j-2 mengembalikan android 2, ios 2, unknown 2, web 1; j-3 mengembalikan 4 baris (event 1, 1, 3, dan 7), karena event 2, 4, 5, dan 6 tidak punya item; j-4 mengembalikan free 50000 dan pro 310000. Join biasa memberi 4 baris untuk j-3 dan `LEFT JOIN` memberi 8: 4 baris yang sama ditambah satu baris bernilai kosong untuk tiap event 2, 4, 5, dan 6.
 
 :::ask Anda menghitung event dengan `FROM events e, json_each(e.payload, '$.items')` dan sebagian event hilang dari hasil. Mengapa?
 @options
@@ -941,24 +943,56 @@ event yang punya item dihitung dua kali menurut definisi
 Join biasa dengan json_each menghasilkan satu baris per elemen array, jadi event tanpa item tidak punya pasangan dan menghilang. Pakai LEFT JOIN saat menghitung event, bukan item.
 :::
 
-## @part Performa dan wawancara
+## @part Performa: cara join berjalan
 
-## @lesson Operator join cost-based optimizer, MVCC VACUUM, tuning Sargable, dan 7 pola wawancara SQL {optional}
+## @lesson Bagaimana join benar-benar berjalan, dan mengapa statistik lama berbahaya {optional}
+Anda menulis `JOIN`. Database lalu memilih **cara** mengerjakannya. Hanya ada tiga cara, dan setelah Anda mengenalnya, rencana query yang lambat mulai masuk akal. Ini materi tambahan: lewati pada putaran pertama kalau Anda mau.
 
-Saat Anda membaca rencana eksekusi `EXPLAIN ANALYZE` di PostgreSQL, Spark, Snowflake, atau BigQuery, **Cost-Based Optimizer (CBO)** tidak hanya memutuskan apakah akan memakai index, ia juga memilih algoritma fisik untuk menggabungkan (join) dua tabel:
+### Tiga cara mencocokkan dua daftar
 
-| Operator Join Fisik | Cara Kerja di Balik Layar | Kompleksitas & Profil Memori | Kapan Optimizer Memilihnya (dan Kapan Menjadi Bencana) |
-|---|---|---|---|
-| **Nested Loop Join** | Untuk setiap baris di tabel luar, mencari pasangan di tabel dalam (baik lewat full scan maupun pencarian index). | O(N × M) tanpa index; O(N log M) dengan index B-Tree di tabel dalam. Memori hampir nol. | Terbaik saat tabel luar sangat kecil (< 1.000 baris) dan kunci tabel dalam ber-index. **Bencana** saat statistik `ANALYZE` yang usang menipu CBO hingga mengira tabel 5 juta baris hanya berisi 10 baris! |
-| **Hash Join** | Membaca tabel yang lebih kecil (*build side*) ke dalam hash table di memori berdasarkan kunci join, lalu mengalirkan tabel besar (*probe side*) melewatinya dalam satu lintasan. | Waktu CPU O(N + M); membutuhkan RAM sebesar O(ukuran tabel build) (`work_mem`). | Pilihan utama untuk equijoin besar (`ON a.id = b.id`). **Bahaya:** Jika tabel build melebihi batas `work_mem` / RAM executor, hash table akan **tumpah ke disk (spill)** dalam banyak batch (`Batches: 16` di `EXPLAIN` Postgres). |
-| **Sort-Merge Join** | Mengurutkan kedua tabel pada kunci join (atau membacanya dalam keadaan sudah terurut dari index B-Tree / clustering key) lalu menyatukannya secara beriringan. | O(N log N + M log M) jika belum terurut; O(N + M) jika sudah terurut/terklaster. | Terbaik untuk input sangat besar yang sudah terurut pada kuncinya, atau ketika tidak ada sisi yang muat di memori. PostgreSQL hanya memakainya untuk kondisi kesamaan; join pertidaksamaan (`<=`, `>=`) kembali ke nested loop. |
+Anda punya daftar pesanan dan daftar pelanggan di kertas. Anda harus menulis nama pelanggan di setiap pesanan. Bagaimana caranya?
 
-**Dead Tuple MVCC PostgreSQL, `VACUUM`, dan `ANALYZE`.** Di PostgreSQL, perintah `UPDATE` atau `DELETE` tidak menimpa baris lama secara langsung di disk; di bawah **Multi-Version Concurrency Control (MVCC)**, PostgreSQL menulis versi baris baru (*tuple*) dan menandai baris lama sebagai **dead tuple** agar pembaca konkuren tetap melihat snapshot yang konsisten. Jika tabel staging menerima 500.000 update sehari dan `autovacuum` tertinggal, ukuran tabel membengkak beberapa kali lipat dari ukuran sebenarnya (memperlambat sequential scan) dan statistik kolom menjadi usang. Menjalankan `VACUUM` membebaskan ruang dead tuple agar bisa dipakai ulang; menjalankan `ANALYZE` memperbarui histogram dan estimasi kardinalitas yang dibutuhkan CBO agar tidak salah memilih Nested Loop Join.
+- **Cari satu per satu (nested loop).** Ambil satu pesanan, cari pelanggannya, ambil pesanan berikutnya. Sempurna untuk 5 pesanan. Buruk untuk 5 juta, kecuali daftar pelanggan punya index, dan itu pun masih berupa banyak perjalanan kecil.
+- **Buat daftar cepat dulu (hash join).** Taruh daftar yang lebih kecil di memori, dalam kotak menurut nomor pelanggan. Lalu lewati daftar besar satu kali, dan buka kotak yang tepat setiap kali. Ini cara yang biasa untuk dua tabel besar.
+- **Urutkan keduanya lalu berjalan bersama (sort-merge join).** Urutkan kedua daftar menurut nomor pelanggan lalu telusuri keduanya dengan dua jari. Bagus kalau sudah terurut, atau kalau tidak ada yang muat di memori.
 
-**Klinik Refactoring Query Lambat "Sebelum vs. Sesudah" (Predikat Sargable).** Sebuah kondisi filter disebut **Sargable (*Search Argument Able*)** jika engine database dapat mendorongnya langsung ke pencarian index B-Tree atau zone map partisi kolumnar tanpa harus menghitung fungsi pada setiap baris:
+| Nama di rencana query | Baik ketika | Menjadi masalah ketika |
+|---|---|---|
+| Nested Loop | satu sisi punya sedikit baris dan sisi lain punya index | database **mengira** ada 10 baris, padahal ada 5 juta |
+| Hash Join | dua tabel besar, digabung dengan `=` | sisi yang lebih kecil tidak muat di memori: ia **spill** ke disk (`Batches: 16` di rencana PostgreSQL) |
+| Merge Join | kedua sisi sudah terurut | keduanya harus diurutkan dulu, hanya untuk query ini |
+
+### Database menebak, dan tebakannya bisa basi
+
+Cara mana yang paling murah tergantung pada jumlah baris. Database tidak bisa menghitungnya untuk setiap query, jadi ia menyimpan catatan: **statistik**. Bagian yang membaca catatan itu dan memilih rencana termurah disebut **cost-based optimizer**.
+
+Setelah pemuatan besar, catatannya basi. Database masih percaya tabelnya berisi 10 baris, memilih "cari satu per satu", dan query dua detik Anda berjalan satu jam. Perbaikannya satu kata:
 
 ```sql
--- ❌ LAMBAT (sekitar 32 detik pada 300.000 pesanan di SQLite: correlated subquery + fungsi pada kolom)
+ANALYZE orders;     -- hitung lagi dan tulis catatan baru
+```
+
+Di `EXPLAIN ANALYZE`, bandingkan `rows=` pada tebakan dengan `rows=` pada bagian actual. Kalau bedanya 1.000 kali, mulailah dengan `ANALYZE`.
+
+### Versi lama sebuah baris: VACUUM
+
+PostgreSQL tidak menimpa baris saat `UPDATE`. Ia menulis versi baru dan menyimpan yang lama untuk sementara, supaya orang yang masih membaca melihat gambaran yang tetap (ini disebut **MVCC**). Versi lama itu adalah **baris mati (dead row)**. `VACUUM` membebaskan ruangnya lagi. PostgreSQL melakukannya sendiri (`autovacuum`), tetapi tabel yang menerima ratusan ribu update sehari bisa tumbuh lebih cepat daripada pembersihannya. Akibatnya setiap full scan lebih banyak membaca baris mati.
+
+:::ask Sebuah query cepat kemarin. Tadi malam Anda memuat 5 juta baris. Hari ini butuh satu jam, dan rencananya menunjukkan nested loop yang memperkirakan 10 baris. Apa yang Anda coba dulu?
+@options
+tulis ulang seluruh query dengan join baru
+* jalankan `ANALYZE` agar tebakannya baru lagi
+beli server database dengan memori lebih
+@why
+Rencananya memperkirakan 10 baris dan mendapat jutaan: statistiknya berasal dari sebelum pemuatan. `ANALYZE` memperbaruinya, lalu optimizer dapat memilih hash join sendiri.
+:::
+
+### Satu query lambat, diperbaiki
+
+Anda tahu dari Materi 7 bahwa fungsi di sekeliling kolom menyembunyikan index. Pewawancara memakai kata **sargable** untuk kondisi yang **bisa** memakai index. Di sini kesalahan yang sama tersembunyi di dalam subquery yang berjalan lagi untuk setiap pelanggan:
+
+```sql
+-- LAMBAT: sekitar 32 detik pada 300.000 pesanan di SQLite
 SELECT c.customer_id, c.city,
        (SELECT SUM(o.total_idr) FROM orders o
         WHERE o.customer_id = c.customer_id
@@ -966,7 +1000,7 @@ SELECT c.customer_id, c.city,
           AND LOWER(o.status) = 'paid') AS jan_paid_idr
 FROM customers c;
 
--- ✅ CEPAT (sekitar 19 ms pada data yang sama: pencarian rentang pada index (status, order_ts, customer_id) + satu CTE pra-agregasi)
+-- CEPAT: sekitar 19 ms pada data yang sama
 WITH jan_paid AS (
     SELECT customer_id, SUM(total_idr) AS jan_paid_idr
     FROM orders
@@ -980,17 +1014,7 @@ FROM customers c
 LEFT JOIN jan_paid j ON j.customer_id = c.customer_id;
 ```
 
-**7 Cetak Biru Utama Live-Coding SQL 45 Menit dalam Wawancara Data Engineer.** Hampir setiap tes teknis SQL Data Engineering menguji variasi dari tujuh pola ini. Sebelum menulis satu kata `SELECT`, selalu sebutkan kepada pewawancara: **(1) grain hasil akhir**, **(2) aturan pemecah seri (tie-breaker)**, dan **(3) perlakuan terhadap `NULL` atau tanggal yang kosong**:
-
-| # | Cetak Biru Wawancara SQL | Kerangka Inti SQL & Penjaga Kasus Tepi |
-|---|---|---|
-| **1** | **Deduplikasi Deterministik / State Terbaru** | `QUALIFY ROW_NUMBER() OVER (PARTITION BY entity_id ORDER BY updated_at DESC, event_id DESC) = 1` (Selalu tambahkan kolom tie-breaker unik setelah `updated_at`!). |
-| **2** | **Sessionization (Jeda Inaktivitas 30 Menit)** | `LAG(event_ts) OVER (PARTITION BY user_id ORDER BY event_ts)` → tandai `CASE WHEN diff_min > 30 OR prev_ts IS NULL THEN 1 ELSE 0 END AS is_new` → `SUM(is_new) OVER (PARTITION BY user_id ORDER BY event_ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)` di query luar membentuk `session_id`. |
-| **3** | **Streak Hari Berturut-turut / Gaps & Islands** | Deduplikasi dulu ke `(user_id, active_date)` unik! Lalu kurangi `DATE(active_date, '-' || ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY active_date) || ' days') AS island_anchor`; hari-hari yang berurutan akan memiliki `island_anchor` yang persis sama. |
-| **4** | **Atribusi Point-in-Time (`ASOF`) / SCD2** | Join fakta ke dimensi dengan `f.event_ts >= d.effective_from AND f.event_ts < COALESCE(d.effective_to, '9999-12-31')` (atau memilih versi terbaru di mana `d.updated_at <= f.event_ts`). Mencegah kebocoran masa depan (future label leakage)! |
-| **5** | **Rolling 7 Hari pada Tanggal yang Bolong** | Bangun kalender kontinu `date_spine` terlebih dahulu, `LEFT JOIN` agregat harian (`COALESCE(rev, 0)`), lalu gunakan `AVG(rev) OVER (PARTITION BY store_id ORDER BY dt ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)` agar hari Selasa yang tanpa transaksi tidak terlewati. |
-| **6** | **Matriks Retensi Kohort (`Bulan 0..N`)** | CTE 1: `first_month = MIN(order_month) OVER (PARTITION BY user_id)`. CTE 2: `month_num = date_diff('month', first_month, order_month)` (DuckDB; `DATEDIFF('month', ...)` di Snowflake/T-SQL). Hasil: `COUNT(DISTINCT user_id) * 100.0 / MAX(cohort_size)` dikelompokkan per `(first_month, month_num)`. |
-| **7** | **Pencegahan Fan-Out Multi-Fakta** | Jangan pernah men-join `accounts` ke `transfers` (1:N) dan `chargebacks` (1:M) dalam satu klausa `FROM` yang sama (5 × 3 = 15 baris!). Pra-agregasi `transfers_by_account` dan `chargebacks_by_account` di CTE terpisah pada grain `account_id` terlebih dahulu, baru `LEFT JOIN` keduanya ke `accounts`. |
+Dua perubahan yang membuatnya cepat: kolom berdiri **sendiri** di `WHERE` (jadi index pada `status, order_ts, customer_id` bisa dipakai), dan pesanan dijumlahkan **satu kali**, bukan sekali per pelanggan.
 
 > 🛠 **Coba sendiri (20 menit, Python dengan `sqlite3`).** Bangun tabel uji: 2.000 pelanggan dan 300.000 pesanan dengan `order_ts` acak antara 2025-07-01 dan 2026-06-30 (teks ISO), status acak (`paid` tiga kali lebih mungkin daripada `cancelled` atau `refunded`) dan nominal acak, lalu buat index `(status, order_ts, customer_id)` sebelum menjalankan `ANALYZE`. Jalankan `EXPLAIN QUERY PLAN` pada query lambat dan cepat di atas, lalu temukan baris untuk `orders` di masing-masing. Setelah itu ukur waktu keduanya dan pastikan totalnya sama.
 >
@@ -1071,6 +1095,300 @@ keduanya dipertahankan, karena teksnya tidak persis sama
 query gagal dengan error collation
 @why
 Collation bawaan SQL Server tidak peka huruf besar-kecil (CI), jadi 'cancelled', 'Cancelled', dan 'CANCELLED' dianggap sama. PostgreSQL dan DuckDB membandingkan secara peka huruf, sehingga query yang sama menghitung berbeda di sana.
+:::
+
+## @part Dua orang sekaligus, dan wawancara
+
+## @lesson Dua orang, satu baris: transaksi dan lock
+Sampai sekarang Anda sendirian di database. Di perusahaan sungguhan, seorang kasir, sebuah aplikasi, dan pipeline Anda menyentuh tabel yang sama di detik yang sama. Beberapa kesalahan data yang paling mahal terjadi tepat di situ, dan **tidak ada pesan error**. Materi ini membuatnya terjadi di depan Anda.
+
+### Transaksi: semuanya, atau tidak sama sekali
+
+**Transaksi** adalah sekelompok perubahan yang menjadi satu. Sebuah penjualan mengubah dua tabel: pesanan ditulis dan stok berkurang. Kalau komputer mati di antara keduanya, Anda punya pesanan tanpa kopi.
+
+```sql
+BEGIN;
+INSERT INTO orders (order_id, product, qty) VALUES (501, 'Gayo', 1);
+UPDATE stock SET qty = qty - 1 WHERE product = 'Gayo';
+COMMIT;      -- kedua perubahan menjadi nyata, bersama-sama
+```
+
+- `COMMIT` membuat semua perubahan final.
+- `ROLLBACK` membuang semuanya, seolah tidak terjadi apa-apa. Database melakukannya sendiri kalau koneksi putus sebelum `COMMIT`.
+
+Pewawancara menyebut empat janji transaksi sebagai **ACID**. Dalam kata sederhana:
+
+| Huruf | Nama | Janjinya |
+|---|---|---|
+| A | Atomicity | Semua perubahan, atau tidak satu pun |
+| C | Consistency | Aturan tabel (key, NOT NULL, CHECK) berlaku sebelum dan sesudahnya |
+| I | Isolation | Orang lain tidak melihat pekerjaan Anda yang setengah jadi |
+| D | Durability | Setelah `COMMIT`, data selamat dari mati listrik |
+
+### Update yang hilang
+
+:::talk Sepuluh kantong kopi
+@teacher Stok Gayo ada 10. Ani dan Budi masing-masing menjual satu kantong, pada saat yang sama. Program mereka membaca stok, menguranginya satu di Python, lalu menulis hasilnya kembali.
+@ask Keduanya membaca 10 sebelum salah satunya menulis. Berapa stok sesudahnya?
+@choice 8, karena dua kantong terjual | Itu kenyataannya, tetapi bukan isi tabelnya. Lihat apa yang ditulis masing-masing: keduanya menghitung dari 10. Coba lagi.
+@choice * 9: keduanya menulis 9, dan satu penjualan hilang | Ya. Tulisan kedua menutupi yang pertama. Database melakukan persis yang diperintahkan, jadi tidak ada error. Ini disebut lost update.
+@choice 10, karena kedua tulisan saling membatalkan | Keduanya menulis 9, jadi angkanya memang turun, tetapi hanya satu. Coba lagi.
+@teacher Lihat baris demi baris di bawah. Hal yang sama terjadi pada dua pipeline yang membaca sebuah total lalu menulisnya kembali.
+:::
+
+:::trace Satu penjualan hilang
+@code
+stock = 10
+ani_read = stock
+budi_read = stock
+stock = ani_read - 1
+stock = budi_read - 1
+print(stock)
+@notes
+3 | Budi membaca **sebelum** Ani menulis. Ia juga melihat 10.
+5 | Budi menulis jawabannya sendiri, dihitung dari 10 yang lama. Penjualan Ani tertutup.
+6 | Dua kantong hilang dari rak. Komputer bilang satu.
+:::
+
+### Tiga cara memperbaikinya
+
+**1. Biarkan database yang menghitung.** Satu perintah membaca dan menulis dalam satu gerakan, dan database hanya mengizinkan satu orang mengubah sebuah baris pada satu waktu. Ini pilihan pertama setiap kali memungkinkan:
+
+```sql
+UPDATE stock SET qty = qty - 1 WHERE product = 'Gayo';
+```
+
+**2. Kunci barisnya selama Anda berpikir.** Kadang Python harus memutuskan sesuatu di antara membaca dan menulis. Kalau begitu, katakan saat membaca:
+
+```sql
+BEGIN;
+SELECT qty FROM stock WHERE product = 'Gayo' FOR UPDATE;   -- sekarang orang lain tidak bisa mengubah baris ini
+-- ... putuskan ...
+UPDATE stock SET qty = 9 WHERE product = 'Gayo';
+COMMIT;                                                     -- kuncinya dilepas
+```
+
+`SELECT ... FOR UPDATE` milik Budi sekarang **menunggu** sampai Ani commit, lalu membaca 9, bukan 10.
+
+**3. Biarkan database menolak, lalu coba lagi.** Dengan isolation level yang lebih ketat (di bawah), PostgreSQL menghentikan tulisan kedua dengan `could not serialize access due to concurrent update`. Program Anda harus menjalankan seluruh transaksi itu lagi.
+
+:::drill sql Biarkan database yang menghitung
+Harga produk `1` naik 5000 rupiah. Tulis satu `UPDATE` pada `products` yang aman saat dua orang melakukannya bersamaan: hitung dari kolomnya sendiri, jangan menulis angka jadinya.
+@data kopiku
+@verify
+SELECT product_id, price_idr FROM products ORDER BY product_id
+@starter
+-- tulis perintah Anda di bawah baris ini
+
+@check
+/price_idr\s*=\s*price_idr\s*\+/ ## Hitung dari kolomnya: `price_idr = price_idr + ...`.
+/where/ ## Ubah hanya produk 1: Anda butuh WHERE.
+@hint
+`UPDATE products SET price_idr = price_idr + 5000 WHERE ...`
+@solution
+UPDATE products SET price_idr = price_idr + 5000 WHERE product_id = 1;
+:::
+
+### Deadlock: saling menunggu
+
+Ani sudah mengubah baris Gayo dan sekarang ingin Toraja. Budi sudah mengubah Toraja dan sekarang ingin Gayo. Keduanya menunggu, selamanya. PostgreSQL menyadarinya setelah sekitar satu detik dan menghentikan salah satunya dengan `deadlock detected`; yang lain berjalan terus.
+
+Dua kebiasaan mencegah sebagian besar deadlock: selalu ubah baris **dalam urutan yang sama** (misalnya diurutkan menurut key), dan buat transaksi yang **singkat**. Karena tetap bisa terjadi, program yang dihentikan harus mencoba lagi.
+
+:::ask Dua job mengubah banyak produk bersamaan, dan kadang satu berhenti dengan `deadlock detected`. Apa yang membantu?
+@options
+beri server database lebih banyak memori
+* buat kedua job mengubah menurut urutan id
+beri jeda satu detik di antara setiap update
+@why
+Deadlock butuh dua job yang mengambil lock yang sama dalam urutan berbeda. Dengan urutan yang sama, job kedua hanya menunggu sebentar lalu berjalan. Jeda membuat lock bertahan lebih lama, dan itu lebih buruk.
+:::
+
+### Dua kali membaca, dua jawaban
+
+Laporan Anda membaca tabel stok dua kali dalam satu transaksi: sekali untuk total, sekali untuk rincian. Di antara keduanya, seseorang melakukan commit. Apakah kedua bacaan itu cocok? Itu tergantung **isolation level**:
+
+| Level di PostgreSQL | Apa yang Anda lihat | Dipakai untuk |
+|---|---|---|
+| `READ COMMITTED` (bawaan) | Setiap perintah melihat data commit terbaru. Dua bacaan bisa berbeda. | Pekerjaan singkat dan biasa |
+| `REPEATABLE READ` | Sebuah foto dari perintah pertama: setiap bacaan melihat saat yang sama. | Laporan, dan menyalin beberapa tabel yang harus cocok |
+| `SERIALIZABLE` | Hasilnya seolah transaksi berjalan satu per satu. Sebagian ditolak dan harus diulang. | Aturan uang yang melibatkan beberapa baris |
+
+Namanya sama di database lain, tetapi rinciannya berbeda. Periksa manual database yang Anda pakai.
+
+### Artinya untuk pipeline Anda
+
+- **Salin tabel yang saling terkait dalam satu transaksi `REPEATABLE READ`.** Kalau tidak, Anda menyalin `orders` pukul 01.00 dan `order_items` pukul 01.05, dan sebagian item milik pesanan yang tidak Anda punya.
+- **Muat dalam satu transaksi.** Hapus satu hari dan masukkan satu hari di antara satu `BEGIN` dan `COMMIT`. Pembaca melihat hari yang lama atau yang baru, tidak pernah hari yang kosong.
+- **Jangan pernah membiarkan transaksi terbuka.** `SELECT` pun memegang lock ringan sampai transaksinya selesai. `ALTER TABLE` harus menunggunya, dan semua yang datang setelah `ALTER TABLE` ikut menunggu: seluruh toko berhenti karena satu notebook dibiarkan terbuka. Cari `idle in transaction` di `pg_stat_activity`.
+- **Atur `lock_timeout` sebelum mengubah tabel yang sibuk.** `SET lock_timeout = '2s';` membuat `ALTER TABLE` Anda menyerah, bukan menghentikan semua orang.
+
+> 🛠 **Coba (20 menit, PostgreSQL).** Jadilah dua orang sekaligus. Jalankan PostgreSQL di Docker (container yang sama dengan lab modul ini), lalu jalankan skrip `labs/tryit/two_people.py`. Kalau Docker bilang nama `kopiku-pg` sudah dipakai, Anda sudah punya container-nya: `docker start kopiku-pg`. Skrip itu membuka dua koneksi, Ani dan Budi, dan menunjukkan lima situasi di materi ini. **Sebelum menjalankannya**, buka filenya, baca setiap bagian, dan tulis angka yang Anda perkirakan.
+> ```bash
+> docker run -d --name kopiku-pg -e POSTGRES_PASSWORD=dev -p 5432:5432 pgvector/pgvector:pg16 -c wal_level=logical
+> export DATABASE_URL=postgresql://postgres:dev@localhost:5432/postgres
+> pip install "psycopg[binary]"
+> python3 labs/tryit/two_people.py
+> ```
+>
+> **Seharusnya Anda melihat:** stok `9` di bagian 1 (satu penjualan hilang) dan `8` di bagian 2. Di bagian 3 Budi menunggu `1.0 s` dan melihat `9`. Di bagian 4 salah satunya mendapat `deadlock detected`, dan stoknya `9 and 9`: hanya satu dari dua transaksi yang terhitung, secara utuh. Di bagian 5 `READ COMMITTED` membaca `20` lalu `10`, dan `REPEATABLE READ` membaca `20` dua kali. Diukur dengan PostgreSQL 16 dan psycopg 3.3.
+
+:::ask Anda menyalin `orders` dan `order_items` dari database toko setiap malam. Sebagian item tidak punya pesanan. Apa perbaikannya?
+@options
+salin kedua tabel bersamaan dalam dua job
+hapus item tanpa pesanan setelah data dimuat
+* baca keduanya dalam satu transaksi `REPEATABLE READ`
+@why
+Toko tetap berjualan saat Anda menyalin. Satu transaksi `REPEATABLE READ` memberi Anda foto dari satu saat, jadi kedua tabel cocok. Menghapus item hanya menyembunyikan penjualan yang nyata.
+:::
+
+## @lesson Wawancara SQL: dengarkan polanya dalam pertanyaan
+Wawancara SQL terlihat seperti pertanyaan yang tidak ada habisnya. Sebenarnya tidak. Sebagian besar adalah satu dari tujuh pola dengan baju yang berbeda, dan tiga di antaranya sudah Anda kenal dari modul ini. Satu lagi datang di Modul 1.4. Di materi ini Anda belajar **mendengar** polanya, dan melatih tiga sisanya.
+
+| Kalau Anda mendengar... | Polanya | Di mana |
+|---|---|---|
+| "status terbaru setiap pesanan", "hapus duplikat" | `ROW_NUMBER()` per key, ambil nomor 1. Urutkan menurut waktu **dan** id yang unik, atau waktu yang sama memberi pemenang acak | Materi 3 |
+| "kunjungan, baru lagi setelah 30 menit diam" | `LAG`, tandai awal baru, jumlah berjalan | Materi 4 |
+| "deretan terpanjang", "hari berturut-turut" | hari yang `DISTINCT` dulu, lalu tanggal dikurangi nomor baris | Materi 4 |
+| "harga atau tier pada saat itu" | join dengan rentang tanggal (as-of) | Modul 1.4, Materi 5 |
+| "setiap hari", "juga hari tanpa penjualan" | kalender dulu, lalu `LEFT JOIN` | di sini, 1 |
+| "berapa yang kembali?" | hari pertama per orang, lalu selisih hari | di sini, 2 |
+| "total dari dua tabel rincian" | jumlahkan masing-masing dulu, lalu join | di sini, 3 |
+
+### Sebelum mengetik: tiga kalimat dengan suara
+
+Pewawancara mendengarkan cara Anda berpikir. Ucapkan tiga kalimat ini dulu. Kalimat itu juga menyelamatkan Anda dari query yang salah:
+
+1. "Hasilnya punya **satu baris per** ..."
+2. "Kalau dua baris sama, saya memilih menurut ..."
+3. "Nilai yang kosong atau hari yang kosong menjadi ..."
+
+### 1. Setiap hari, juga yang kosong
+
+:::talk Selasa yang hilang
+@teacher Manajer Anda meminta jumlah pesanan per hari dari 10 sampai 16 Januari. Anda menulis `GROUP BY order_date`, dan hasilnya hanya 3 baris.
+@ask Di mana empat hari lainnya?
+@choice Database mengalami error pada hari-hari itu | Tidak ada yang salah dengan datanya. Pikirkan dari apa `GROUP BY` membuat kelompok. Coba lagi.
+@choice * Tidak ada pesanan, jadi tidak ada baris untuk dikelompokkan | Ya. `GROUP BY` tidak bisa mengarang hari yang tidak ada di tabel. Anda harus membawa harinya sendiri.
+@choice `GROUP BY` menampilkan paling banyak tiga kelompok | Tidak ada batas seperti itu. Coba lagi.
+@teacher Kalender berisi semua hari diletakkan di sisi kiri, dan pesanan digabungkan kepadanya. Rata-rata "7 hari" juga salah tanpa ini: pembaginya menjadi 3.
+:::
+
+:::sqlsteps Kalender dulu
+@data kopiku
+@stage 1. Hanya hari yang punya pesanan
+SELECT order_date AS day, COUNT(*) AS orders FROM orders WHERE order_date BETWEEN '2026-01-10' AND '2026-01-16' GROUP BY order_date ORDER BY day
+@say
+Tiga baris. Empat hari yang sepi tidak terlihat.
+@stage 2. Kalender: CTE rekursif membuat setiap hari
+WITH RECURSIVE cal(day) AS (SELECT '2026-01-10' UNION ALL SELECT date(day, '+1 day') FROM cal WHERE day < '2026-01-16') SELECT day FROM cal
+@say
+Tujuh baris, satu per hari. Tidak perlu ada pesanan.
+@stage 3. Gabungkan pesanan ke kalender, lalu hitung
+WITH RECURSIVE cal(day) AS (SELECT '2026-01-10' UNION ALL SELECT date(day, '+1 day') FROM cal WHERE day < '2026-01-16') SELECT cal.day, COUNT(o.order_id) AS orders FROM cal LEFT JOIN orders o ON o.order_date = cal.day GROUP BY cal.day ORDER BY cal.day
+@say
+`COUNT(o.order_id)` hanya menghitung pesanan yang nyata, jadi hari kosong memberi 0. `COUNT(*)` akan memberi 1, karena baris kalendernya sendiri ada.
+:::
+
+:::drill sql Omzet setiap hari
+Tampilkan `day` dan `revenue_idr` untuk **setiap** hari dari `2026-01-15` sampai `2026-01-20`, urut tanggal. Omzet adalah `SUM(qty * unit_price_idr)` dari semua pesanan hari itu, apa pun statusnya. Hari tanpa pesanan menampilkan `0`, bukan NULL.
+@data kopiku
+@names
+@ordered
+@starter
+WITH RECURSIVE cal(day) AS (
+  SELECT '2026-01-15'
+  UNION ALL
+  SELECT date(day, '+1 day') FROM cal WHERE day < '2026-01-20'
+)
+-- tulis SELECT Anda di bawah baris ini
+
+@check
+/left\s+join/ ## Mulai dari kalender dan pakai `LEFT JOIN`, supaya hari kosong tetap ada.
+/coalesce|ifnull/ ## Ubah NULL di hari kosong menjadi 0 dengan `COALESCE`.
+@hint
+`FROM cal LEFT JOIN orders o ON ... LEFT JOIN order_items i ON ...`, lalu `COALESCE(SUM(...), 0)` dan `GROUP BY cal.day`.
+@solution
+WITH RECURSIVE cal(day) AS (
+  SELECT '2026-01-15'
+  UNION ALL
+  SELECT date(day, '+1 day') FROM cal WHERE day < '2026-01-20'
+)
+SELECT cal.day, COALESCE(SUM(i.qty * i.unit_price_idr), 0) AS revenue_idr
+FROM cal
+LEFT JOIN orders o ON o.order_date = cal.day
+LEFT JOIN order_items i ON i.order_id = o.order_id
+GROUP BY cal.day
+ORDER BY cal.day;
+:::
+
+### 2. Siapa yang kembali?
+
+**Retention** bertanya: dari orang-orang yang mulai bersama, berapa yang masih ada di hari ke-1, ke-2, ke-3? Kelompok yang mulai bersama disebut **cohort**. Dua langkah kecil: cari hari pertama setiap orang, lalu hitung selisih hari sejak hari itu.
+
+:::drill sql Hitung siapa yang masih ada
+Tabel `logins` berisi `user_id` dan `login_date`. Tampilkan `day_num` (jumlah hari sejak login **pertama** pengguna itu, bilangan bulat) dan `users` (berapa pengguna **berbeda** yang login pada nomor hari itu), urut menurut `day_num`. Hari 0 adalah login pertama itu sendiri.
+@data logins
+@names
+@ordered
+@starter
+-- tulis query Anda di bawah baris ini
+
+@check
+/min\s*\(/ ## Cari hari pertama setiap pengguna dengan `MIN(login_date)`.
+/count\s*\(\s*distinct/ ## Hitung pengguna yang berbeda: `COUNT(DISTINCT user_id)`.
+@hint
+Pertama sebuah CTE dengan `MIN(login_date)` per pengguna. Gabungkan kembali ke `logins`. Selisih hari dua tanggal: `CAST(julianday(a) - julianday(b) AS INTEGER)`.
+@solution
+WITH first_day AS (
+  SELECT user_id, MIN(login_date) AS d0 FROM logins GROUP BY user_id
+)
+SELECT CAST(julianday(l.login_date) - julianday(f.d0) AS INTEGER) AS day_num,
+       COUNT(DISTINCT l.user_id) AS users
+FROM logins l JOIN first_day f ON f.user_id = l.user_id
+GROUP BY day_num
+ORDER BY day_num;
+:::
+
+Di wawancara, sebutkan juga langkah berikutnya: bagi dengan jumlah pengguna di hari 0 untuk mendapat persentase. Dan ingatkan soal cohort terbaru: orang yang mulai kemarin **belum mungkin** punya hari ke-7, jadi jangan tampilkan mereka sebagai 0%.
+
+### 3. Total dari dua tabel rincian
+
+Untuk setiap pelanggan Anda ingin uang untuk barang (di `order_items`, satu baris per item) dan ongkos kirim (di `orders`, satu baris per pesanan). Kalau join dulu lalu dijumlahkan, satu ongkir terhitung sekali **per item**. Jumlahkan dulu setiap tabel ke ukuran yang Anda butuhkan, baru join:
+
+:::drill sql Barang dan ongkir, keduanya benar
+Tampilkan `customer_id`, `goods_idr`, dan `shipping_idr` untuk setiap pelanggan yang punya pesanan (semua status), urut menurut `customer_id`. `goods_idr` adalah jumlah `qty * unit_price_idr`; `shipping_idr` adalah jumlah `shipping_fee_idr`, setiap pesanan dihitung sekali.
+@data kopiku
+@names
+@ordered
+@starter
+-- tulis query Anda di bawah baris ini
+
+@check
+/group\s+by[\s\S]*group\s+by/ ## Anda butuh dua penjumlahan di dua ukuran: per pesanan dulu, lalu per pelanggan.
+@hint
+Buat CTE dengan satu baris per pesanan: `SELECT order_id, SUM(qty * unit_price_idr) AS goods FROM order_items GROUP BY order_id`. Gabungkan ke `orders` (sekarang satu baris ke satu baris), lalu kelompokkan per pelanggan.
+@solution
+WITH per_order AS (
+  SELECT order_id, SUM(qty * unit_price_idr) AS goods FROM order_items GROUP BY order_id
+)
+SELECT o.customer_id, SUM(p.goods) AS goods_idr, SUM(o.shipping_fee_idr) AS shipping_idr
+FROM orders o JOIN per_order p ON p.order_id = o.order_id
+GROUP BY o.customer_id
+ORDER BY o.customer_id;
+:::
+
+> 🛠 **Coba (30 menit, kertas dan SQL Sandbox).** Mainkan wawancaranya dengan diri sendiri, atau lebih baik dengan teman. Untuk setiap pertanyaan: ucapkan tiga kalimat itu, sebutkan polanya, dan baru setelah itu mengetik. Sepuluh menit per pertanyaan. (1) "Untuk setiap pelanggan, pesanan terakhir dan statusnya." (2) "Untuk pengguna 1 di `logins`, deretan hari berturut-turut terpanjang." (3) "Pesanan per hari di bulan Januari, juga hari tanpa pesanan, dan rata-rata per hari."
+>
+> **Seharusnya Anda melihat:** (1) 8 baris, satu per pelanggan yang pernah memesan; pelanggan 1 punya pesanan `115`, `shipped`. (2) `4` hari, dari 5 sampai 8 Maret. (3) 31 baris; rata-ratanya 18 / 31, sekitar `0.58` pesanan per hari. Kalau Anda mendapat 1,0, Anda membagi dengan hari yang punya pesanan.
+
+:::ask "Tampilkan rata-rata pesanan per hari di bulan Januari." Beberapa hari tidak ada pesanan. Apa yang Anda lakukan dulu?
+@options
+* buat kalender dengan semua 31 hari Januari
+kelompokkan pesanan per tanggal lalu ambil rata-rata
+buang hari yang jumlahnya tidak biasa
+@why
+`GROUP BY` hanya mengembalikan hari yang ada di tabel, jadi rata-ratanya mengabaikan angka nol dan terlalu tinggi. Kalender mengembalikan hari-hari yang kosong.
 :::
 
 ## @lab Lab: teka-teki window function dan latihan tuning PostgreSQL
@@ -1251,6 +1569,22 @@ Lihat plan-nya, bukan ukuran servernya. Fungsi pada kolom ber-index menyembunyik
 - [ ] Operator `<>` SQL Server melewati NULL, sedangkan DuckDB menghitungnya sebagai cancelled
 
 > Collation default SQL Server (`..._CI_AS`) tidak peka huruf besar-kecil, sehingga `'CANCELLED' <> 'cancelled'` bernilai false di sana dan true di DuckDB, PostgreSQL, Spark, dan Snowflake. Normalkan teks sebelum membandingkan.
+
+### Dua program membaca `qty = 10`, masing-masing mengurangi 1 di Python lalu menulis 9. Apa perbaikan paling sederhana?
+- [ ] Jalankan kedua program di server yang lebih cepat, supaya waktunya tidak bertabrakan
+- [x] Tulis `UPDATE stock SET qty = qty - 1`, supaya database yang menghitungnya sendiri
+- [ ] Baca nilainya dua kali di setiap program, dan lanjutkan hanya kalau keduanya sama
+- [ ] Tambahkan index pada kolom produk, supaya setiap program menemukan barisnya segera
+
+> Kesalahannya ada pada jeda antara membaca dan menulis. Satu UPDATE yang menghitung dari kolomnya tidak punya jeda: yang kedua menunggu yang pertama dan mulai dari 9.
+
+### Laporan Anda membaca dua tabel yang berubah sepanjang hari, dan totalnya harus cocok. Apa yang Anda pakai?
+- [ ] Dua transaksi terpisah, satu untuk setiap tabel, yang dimulai pada detik yang sama
+- [ ] `READ COMMITTED`, karena selalu menampilkan data terbaru yang sudah di-commit
+- [ ] `FOR UPDATE` pada setiap baris kedua tabel, supaya tidak ada yang bisa berjualan
+- [x] Satu transaksi `REPEATABLE READ`, supaya kedua bacaan melihat saat yang sama
+
+> READ COMMITTED memberi setiap perintah saatnya sendiri, jadi dua bacaan bisa berbeda. Mengunci semua baris akan menghentikan toko. Satu transaksi REPEATABLE READ membaca dari satu foto dan tidak menghalangi orang yang berjualan.
 
 ## @resources
 - [Dokumen PostgreSQL: tutorial window function](https://www.postgresql.org/docs/current/tutorial-window.html)
