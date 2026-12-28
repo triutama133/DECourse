@@ -155,5 +155,12 @@
     return { kind: "drill", lang: head[1], title: head[2], task: trim(sec.task), starter: trim(sec["@starter"]), checks, hint: trim(sec["@hint"]), solution: trim(sec["@solution"]), files, data: opts.data, ordered: opts.ordered, names: opts.names, verify: trim(sec["@verify"]) };
   }
 
-  return { parse };
+  /** The name of an animation's recording in app/js/traces-data.js: it changes when the code or its files change. */
+  function traceId(d) {
+    let h = 5381, g = 52711;
+    for (const ch of d.code + "\n--FILES--\n" + JSON.stringify(d.files || {})) { const c = ch.codePointAt(0); h = ((h << 5) + h + c) | 0; g = (Math.imul(g, 31) ^ c) | 0; }
+    return (h >>> 0).toString(36) + (g >>> 0).toString(36);
+  }
+
+  return { parse, traceId };
 });

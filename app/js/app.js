@@ -2097,14 +2097,18 @@ class DataForgeApp {
     const key = this.traceKey(d, ctx);
     this._traceDefs = this._traceDefs || {};
     this._traceDefs[key] = d;
-    this.warmPython();
+    // the steps were recorded when the course was built, so there is nothing to load; without a recording, Python runs the code here
+    const rec = window.TRACES && window.TRACES[window.DrillParse.traceId(d)];
+    this._traces = this._traces || {};
+    if (rec && !this._traces[key]) this._traces[key] = { steps: rec.steps, error: rec.error, at: 0 };
+    if (!rec) this.warmPython();
     return `<div class="trace" data-key="${this.esc(key)}">${this.traceInner(key)}</div>`;
   }
   traceInner(key) {
     const d = this._traceDefs[key], st = (this._traces || {})[key];
     const head = `<div class="trace-head"><span class="drill-tag">🎬 ${this.l("Lihat cara kerjanya", "Watch it run")}</span> <strong>${this.inline(d.title)}</strong></div>${d.task ? `<div class="stack-sm">${this.md(d.task)}</div>` : ""}`;
     const lineOf = (n, cur) => `<li class="${n === cur ? "current" : ""}"><span class="trace-arrow" aria-hidden="true">${n === cur ? "▶" : ""}</span><code>${this.esc(d.code.split("\n")[n - 1] || " ")}</code></li>`;
-    const codeList = (cur) => `<ol class="trace-code">${d.code.split("\n").map((_, k) => lineOf(k + 1, cur)).join("")}</ol>`;
+    const codeList = (cur) => `<ol class="trace-code"><span class="trace-cursor" aria-hidden="true"></span>${d.code.split("\n").map((_, k) => lineOf(k + 1, cur)).join("")}</ol>`;
     if (!st) return `${head}${codeList(0)}<div class="row"><button class="btn btn-primary" onclick="app.traceLoad(this)">▶ ${this.l("Jalankan langkah demi langkah", "Run it step by step")}</button></div>`;
     if (st.loading) return `${head}${codeList(0)}<div class="feedback info">${this.l("Memuat Python (sekitar 12 MB, hanya sekali)…", "Loading Python (about 12 MB, only once)…")}</div>`;
     if (st.failed) return `${head}${codeList(0)}<div class="feedback bad">${this.esc(st.failed)}</div><div class="row"><button class="btn btn-sm" onclick="app.traceLoad(this)">${this.l("Coba lagi", "Try again")}</button></div>`;
@@ -2115,7 +2119,7 @@ class DataForgeApp {
       prev.frames.forEach((f) => f.vars.forEach((v) => { old[f.name + "|" + v[0]] = v[1] + "|" + v[2]; }));
       step.frames.forEach((f) => f.vars.forEach((v) => { if (old[f.name + "|" + v[0]] !== v[1] + "|" + v[2]) changed.add(f.name + "|" + v[0]); }));
     }
-    const frames = step.frames.map((f) => `<div class="trace-frame"><div class="trace-frame-name">${this.esc(f.name)}</div>${f.vars.length ? `<table>${f.vars.map((v) => `<tr class="${changed.has(f.name + "|" + v[0]) ? "changed" : ""}"><th>${this.esc(v[0])}</th><td>${v[2] ? `<span class="trace-tag">${this.esc(v[2])}</span> ` : ""}${this.esc(v[1])}</td></tr>`).join("")}</table>` : `<div class="small muted">${this.l("(belum ada variabel)", "(no variables yet)")}</div>`}</div>`).join("");
+    const frames = step.frames.map((f) => `<div class="trace-frame"><div class="trace-frame-name">${this.esc(f.name)}</div>${f.vars.length ? `<table>${f.vars.map((v) => `<tr class="${changed.has(f.name + "|" + v[0]) ? "changed" : ""}"><th>${this.esc(v[0])}</th><td>${v[2] ? `<span class="trace-tag tag-${(Number(v[2].split("#")[1]) - 1) % 5}">${this.esc(v[2])}</span> ` : ""}${this.esc(v[1])}</td></tr>`).join("")}</table>` : `<div class="small muted">${this.l("(belum ada variabel)", "(no variables yet)")}</div>`}</div>`).join("");
     let note = d.notes[String(step.line)] || "";
     if (step.event === "return") note = this.l(`Fungsi selesai dan mengembalikan ${step.ret}.`, `The function ends and hands back ${step.ret}.`);
     if (step.event === "end") note = this.l("Program selesai. Ini nilai akhir semua variabel.", "The program has finished. These are the final values of every variable.");
@@ -2135,25 +2139,60 @@ class DataForgeApp {
   }
   traceBox(el) { return el.closest(".trace"); }
   traceRedraw(box) { box.innerHTML = this.traceInner(box.dataset.key); }
+  // one step on: the yellow marker glides to its next line, and each new value flies from the line that made it to its variable
+  traceMove(box) {
+    const st = this._traces[box.dataset.key], lines = () => box.querySelectorAll(".trace-code li");
+    const was = box.querySelector(".trace-code li.current"), from = was ? was.offsetTop : null, no = was ? [...lines()].indexOf(was) : -1;
+    const at = st.at, last = box.dataset.at === undefined ? 0 : Number(box.dataset.at);
+    this.traceRedraw(box);
+    box.dataset.at = at;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !box.animate) return;
+    const now = box.querySelector(".trace-code li.current"), cursor = box.querySelector(".trace-cursor");
+    if (now && from !== null) {
+      cursor.style.cssText = `top:${now.offsetTop}px;height:${now.offsetHeight}px;opacity:1`;
+      cursor.animate([{ top: from + "px" }, { top: now.offsetTop + "px" }], { duration: 380, easing: "cubic-bezier(0.45, 0, 0.2, 1)" });
+    }
+    if (at !== last + 1 || no < 0) return;                 // backwards or a jump: nothing was made just now
+    const src = lines()[no].querySelector("code").getBoundingClientRect(), home = box.getBoundingClientRect();
+    [...box.querySelectorAll("tr.changed td")].slice(0, 3).forEach((td, i) => {
+      const to = td.getBoundingClientRect(), ghost = document.createElement("span");
+      ghost.className = "trace-ghost";
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.textContent = td.textContent.trim().slice(0, 24);
+      ghost.style.cssText = `left:${src.left - home.left + Math.min(src.width, 150) * 0.6}px;top:${src.top - home.top}px`;
+      box.appendChild(ghost);
+      const go = `translate(${to.left - home.left - parseFloat(ghost.style.left) + 6}px, ${to.top - home.top - parseFloat(ghost.style.top)}px)`;
+      const opts = { duration: 620, delay: i * 90, easing: "cubic-bezier(0.45, 0, 0.2, 1)", fill: "backwards" };
+      ghost.animate([{ transform: "none", opacity: 0 }, { transform: "none", opacity: 1, offset: 0.2 }, { transform: go, opacity: 1 }], opts).finished.then(() => ghost.remove(), () => ghost.remove());
+      td.animate([{ color: "transparent" }, { color: "transparent", offset: 0.95 }, {}], opts);
+    });
+  }
   traceGo(el, n) {
     const box = this.traceBox(el), st = this._traces[box.dataset.key];
     if (!st || !st.steps) return;
+    this.traceStop(st);
     st.at = Math.min(Math.max(0, n), st.steps.length - 1);
-    this.traceRedraw(box);
+    this.traceMove(box);
   }
+  traceStop(st) { st.playing = false; clearTimeout(st.timer); }
   tracePlay(el) {
-    const box = this.traceBox(el), key = box.dataset.key, st = this._traces[key];
-    if (!st || !st.steps) return;
-    if (st.playing) { st.playing = false; clearInterval(st.timer); this.traceRedraw(box); return; }
-    if (st.at >= st.steps.length - 1) st.at = 0;
-    st.playing = true;
-    st.timer = setInterval(() => {
+    const key = this.traceBox(el).dataset.key, sql = Boolean((this._sqlSteps || {})[key]);
+    const st = sql ? this._sqlSteps[key] : this._traces[key], list = st && (st.steps || st.stages);
+    if (!list) return;
+    const show = () => {
       const live = document.querySelector(`.trace[data-key="${key}"]`);
-      if (!live || st.at >= st.steps.length - 1) { st.playing = false; clearInterval(st.timer); if (live) this.traceRedraw(live); return; }
-      st.at += 1;
-      this.traceRedraw(live);
-    }, 1100);
-    this.traceRedraw(box);
+      if (!live) return this.traceStop(st);
+      if (st.at >= list.length - 1) this.traceStop(st);
+      if (sql) this.sqlStepsMove(live); else this.traceMove(live);
+      if (!st.playing) return;
+      // the time to look, plus the time to read the note
+      const note = live.querySelector(".trace-note:not(.muted)");
+      st.timer = setTimeout(() => { st.at += 1; show(); }, 1300 + (sql ? 900 : 0) + 45 * (note ? note.textContent.length : 0));
+    };
+    if (st.playing) { this.traceStop(st); show(); return; }
+    if (st.at >= list.length - 1) st.at = 0;
+    st.playing = true;
+    show();
   }
   traceLoad(el) {
     const box = this.traceBox(el), key = box.dataset.key, d = this._traceDefs[key];
@@ -2314,7 +2353,7 @@ class DataForgeApp {
       rowsHtml = this.sqlTable(g.columns, rows, { cls });
     }
     return `${head}
-      <div class="sqlsteps-label"><strong>${this.l("Langkah", "Step")} ${i + 1} / ${st.stages.length}:</strong> ${this.inline(g.label)}</div>
+      <div class="sqlsteps-label"><strong>${this.l("Langkah", "Step")} ${i + 1} / ${st.stages.length}:</strong> ${this.inline(String(g.label).replace(/^\d+\.\s+/, ""))}</div>
       <pre class="pad-out sqlsteps-sql">${this.esc(g.sql)}</pre>
       ${rowsHtml}
       ${g.say ? `<div class="trace-note">${this.inline(g.say)}</div>` : ""}
@@ -2322,6 +2361,7 @@ class DataForgeApp {
         <button class="btn btn-sm" onclick="app.sqlStepsGo(this, ${i - 1})" ${i === 0 ? "disabled" : ""}>← ${this.l("Mundur", "Back")}</button>
         <span class="small">${this.l("Langkah", "Step")} ${i + 1} / ${st.stages.length}</span>
         <button class="btn btn-sm btn-primary" onclick="app.sqlStepsGo(this, ${i + 1})" ${i >= st.stages.length - 1 ? "disabled" : ""}>${this.l("Maju", "Next")} →</button>
+        <button class="btn btn-sm btn-quiet" onclick="app.tracePlay(this)">${st.playing ? "⏸ " + this.l("Jeda", "Pause") : "▶ " + this.l("Putar", "Play")}</button>
       </div>`;
   }
   sqlStepsLoad(el) {
@@ -2337,8 +2377,29 @@ class DataForgeApp {
   sqlStepsGo(el, n) {
     const box = el.closest(".trace"), st = this._sqlSteps[box.dataset.key];
     if (!st || !st.stages) return;
+    this.traceStop(st);
     st.at = Math.min(Math.max(0, n), st.stages.length - 1);
+    this.sqlStepsMove(box);
+  }
+  // one step on: a row that was already there slides to its new place (a sort, a filter), a new row comes in from the left
+  sqlStepsMove(box) {
+    const rows = () => [...box.querySelectorAll(".sql-result tbody tr")];
+    const text = (tr) => [...tr.cells].map((c) => c.textContent);
+    const heads = () => [...box.querySelectorAll(".sql-result th")].map((h) => h.textContent);
+    const oldHeads = heads(), was = rows().filter((tr) => !tr.classList.contains("dropped")).map((tr) => ({ cells: text(tr), top: tr.offsetTop }));
     box.innerHTML = this.sqlStepsInner(box.dataset.key);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !box.animate) return;
+    const cols = heads(), same = cols.length && cols.every((h) => oldHeads.includes(h)), used = new Set();
+    rows().forEach((tr, i) => {
+      if (tr.classList.contains("dropped")) { tr.animate([{ opacity: 1 }, { opacity: 0.45 }], { duration: 500, delay: 150, fill: "both" }); return; }
+      // compare by the columns that both tables show: a SELECT may have taken some away
+      const c = text(tr), k = same ? was.findIndex((o, j) => !used.has(j) && cols.every((h, x) => o.cells[oldHeads.indexOf(h)] === c[x])) : -1;
+      if (k >= 0) {
+        used.add(k);
+        const dy = was[k].top - tr.offsetTop;
+        if (dy) tr.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 650, easing: "cubic-bezier(0.45, 0, 0.2, 1)" });
+      } else tr.animate([{ opacity: 0, transform: "translateX(-14px)" }, { opacity: 1, transform: "none" }], { duration: 350, delay: i * 45, fill: "backwards" });
+    });
   }
 
   // "What will this print?": pick an answer; the explanation follows

@@ -205,6 +205,7 @@ def trace_code(code, files=None):
     "event": "line"|"return"|"end", "ret": text}], "error": ""}. A mutable value (list, dict, set) gets a label like list#1, so two
     names for the same object can be seen."""
     import json
+    import re
     import sys
     import types
 
@@ -221,7 +222,7 @@ def trace_code(code, files=None):
     ns["input"] = no_input
 
     def short(v):
-        text = repr(v)
+        text = re.sub(r" at 0x[0-9a-f]+", "", repr(v))   # the address in memory is different on every run and says nothing
         return text if len(text) <= 90 else text[:87] + "..."
 
     def label(v):
