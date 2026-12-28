@@ -5,6 +5,7 @@
     python3 labs/tryit/mini_catalog.py revenue       # search
 
 It also writes the catalog as a web page: catalog.html in the folder where you are. Open it in your browser.
+catalog.json is the same for other programs (see big_catalog.py).
 """
 import html
 import json
@@ -19,7 +20,7 @@ con = duckdb.connect()
 for name in ("customers", "orders", "products"):
     con.execute(f"CREATE TABLE {name} AS SELECT * FROM read_csv('data/{name}.csv', all_varchar = true)")
 con.execute("""CREATE TABLE mart_daily_revenue AS
-    SELECT left(order_ts, 10) AS order_date, count(*) AS orders, sum(TRY_CAST(total_idr AS BIGINT)) AS revenue_idr
+    SELECT left(order_ts, 10) AS order_date, count(*) AS orders, sum(TRY_CAST(total_idr AS BIGINT))::BIGINT AS revenue_idr
     FROM orders GROUP BY 1""")
 con.execute("CREATE TABLE tmp_rina_test AS SELECT * FROM customers")
 
@@ -69,7 +70,9 @@ else:
     ready = sum(not gaps(t) for t in catalog)
     print(f"\n{ready} of {len(catalog)} tables are complete")
 
-# 5. the same as a page with a search box
+# 5. the same for other programs, and as a page with a search box
+with open("catalog.json", "w", encoding="utf-8") as f:
+    json.dump({t: {**e, "built_from": BUILT_FROM.get(t, [])} for t, e in catalog.items()}, f, indent=1)
 cards = "".join(
     f"<section><h2>{html.escape(t)}</h2><p>{html.escape(e['about'] or 'No description')}</p>"
     f"<p><b>Owner:</b> {html.escape(e['owner'] or '?')} &nbsp; <b>Rows:</b> {e['rows']} &nbsp; "

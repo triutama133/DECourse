@@ -676,7 +676,7 @@ def missing(table):
 | Open source | DataHub, OpenMetadata | banyak sistem berbeda, dan ada yang menjalankan alatnya |
 | Dibeli | Atlan, Alation, Collibra | perusahaan besar dengan aturan dan auditor |
 
-DataHub dan OpenMetadata bisa berjalan di komputer Anda dengan Docker, tetapi berat: DataHub diuji dengan memori 8 GB, dan OpenMetadata meminta minimal 6 GB untuk Docker (dari dokumentasi mereka; kami tidak menjalankannya untuk materi ini). Anda tidak membutuhkannya untuk mempelajari idenya.
+DataHub dan OpenMetadata gratis, dan keduanya berjalan di komputer Anda dengan Docker. Kami mengukurnya di laptop dengan memori 30 GB: DataHub 1.10 memakai memori 4,4 GB dan disk 12 GB, OpenMetadata 2.1 memakai 5 GB dan 11 GB. Pembuatnya meminta lebih banyak (8 GB dan 6 GB), supaya aman. Anda tidak membutuhkannya untuk mempelajari idenya, tetapi kalau komputer Anda punya 16 GB, lihatlah yang sungguhan di akhir materi ini.
 
 **Satu kata, dua arti.** Di Modul 2.2, *catalog* adalah buku alamat Iceberg: ia memberi tahu engine di mana file sebuah tabel berada. *Data catalog* adalah untuk **orang**. Beberapa produk, seperti Unity Catalog, adalah keduanya. Dalam rapat, tanyakan yang mana yang dimaksud.
 
@@ -705,6 +705,24 @@ satu orang yang mendeskripsikan semua 4.000 tabel
 @why
 Crawler sudah mengisi bagian teknis. Bagian orang tetap kosong sampai menjadi bagian dari pekerjaan biasa: deskripsi datang bersama pull request, dan CI memeriksanya. Satu orang tidak mungkin tahu arti 4.000 tabel.
 :::
+
+> 🛠 **Coba sendiri (30 menit, Docker, tambahan).** Masukkan catalog kecil Anda ke catalog sungguhan. Ini butuh komputer dengan memori 16 GB dan disk kosong sekitar 4 GB. Tanpa bagian yang tidak Anda perlukan di sini (`ingestion`), OpenMetadata lebih ringan. Hentikan dulu PostgreSQL dari Modul 1.3 (`docker stop kopiku-pg`), karena keduanya ingin port 5432.
+> ```bash
+> python3 labs/tryit/mini_catalog.py               # menulis catalog.json
+> mkdir -p ~/openmetadata && cd ~/openmetadata
+> curl -L -o docker-compose.yml https://github.com/open-metadata/OpenMetadata/releases/download/2.1.2-release/docker-compose-postgres.yml
+> # hanya komputer ini yang boleh membukanya: semua orang tahu password pertamanya
+> sed -i.bak -E 's/^( *- )"([0-9]+:[0-9]+)"/\1"127.0.0.1:\2"/' docker-compose.yml
+> docker compose up -d --wait openmetadata-server
+> cd - && python3 labs/tryit/big_catalog.py
+> ```
+> Sekarang buka `http://localhost:8585` (e-mail `admin@open-metadata.org`, password `admin`). Cari `revenue`, buka tabelnya, lalu lihat **Owners**, **Description**, dan tab **Lineage**. Setelah selesai, hapus semuanya:
+> ```bash
+> cd ~/openmetadata && docker compose down -v --rmi all
+> docker run --rm -v "$PWD:/here" alpine rm -rf /here/docker-volume
+> ```
+>
+> **Seharusnya Anda melihat:** startnya butuh beberapa menit, ditambah waktu unduh. Lalu `5 tables sent`, `search 'revenue': ['mart_daily_revenue']`, `search 'email': ['customers', 'tmp_rina_test']`, dan `built from orders: ['mart_daily_revenue']`. Di browser, pemiliknya `team-data`, dan di Lineage ada panah dari `orders` ke `mart_daily_revenue`. Isinya sama dengan halaman kecil Anda: sebuah nama, teks, pemilik, dan sumber. Hanya lebih besar, dengan login, untuk 4.000 tabel. Diukur dengan OpenMetadata 2.1.2: memori 3,2 GB, siap setelah 2 menit 20 detik.
 
 ## @lab Lab: membangun data quality gate
 Tulis spesifikasi data contract resmi untuk feed transaksi pesanan KopiKu dan implementasikan quality gate Python yang menegakkannya secara ketat: validasi integritas baris data dengan isolasi karantina, deteksi pergeseran skema (schema drift), pemantauan kesegaran data (freshness), pemantauan volume anomali berbasis Median-dan-MAD, serta kalkulasi pergeseran distribusi (Total Variation Distance). Sebanyak 26 pengujian otomatis akan memverifikasi setiap fungsi dan menguji keandalan gerbang Anda terhadap variasi data yang sengaja dirusak.

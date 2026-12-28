@@ -676,7 +676,7 @@ def missing(table):
 | Open source | DataHub, OpenMetadata | many different systems, and somebody who runs the tool |
 | Bought | Atlan, Alation, Collibra | a large company with rules and auditors |
 
-DataHub and OpenMetadata can run on your computer with Docker, but they are heavy: DataHub was tested with 8 GB of memory, and OpenMetadata asks for at least 6 GB for Docker (from their documentation; we did not run them for this lesson). You do not need them to learn the idea.
+DataHub and OpenMetadata are free, and both run on your computer with Docker. We measured them on a laptop with 30 GB of memory: DataHub 1.10 used 4.4 GB of memory and 12 GB of disk, OpenMetadata 2.1 used 5 GB and 11 GB. Their makers ask for more (8 GB and 6 GB), to be safe. You do not need them to learn the idea, but if your computer has 16 GB, look at a real one at the end of this lesson.
 
 **One word, two meanings.** In Module 2.2 a *catalog* was the address book of Iceberg: it tells an engine where the files of a table are. A *data catalog* is for **people**. Some products, such as Unity Catalog, are both. In a meeting, ask which one is meant.
 
@@ -705,6 +705,24 @@ one person who describes all 4,000 tables alone
 @why
 The crawler already fills the technical half. The people's half stays empty until it is part of the normal work: the description comes with the pull request, and CI checks it. One person cannot know what 4,000 tables mean.
 :::
+
+> 🛠 **Try it (30 min, Docker, extra).** Put your small catalog into a real one. This needs a computer with 16 GB of memory and about 4 GB of free disk. Without the part that you do not need here (`ingestion`), OpenMetadata is lighter. Stop the PostgreSQL of Module 1.3 first (`docker stop kopiku-pg`), because both want port 5432.
+> ```bash
+> python3 labs/tryit/mini_catalog.py               # writes catalog.json
+> mkdir -p ~/openmetadata && cd ~/openmetadata
+> curl -L -o docker-compose.yml https://github.com/open-metadata/OpenMetadata/releases/download/2.1.2-release/docker-compose-postgres.yml
+> # only this computer may open it: everybody knows its first password
+> sed -i.bak -E 's/^( *- )"([0-9]+:[0-9]+)"/\1"127.0.0.1:\2"/' docker-compose.yml
+> docker compose up -d --wait openmetadata-server
+> cd - && python3 labs/tryit/big_catalog.py
+> ```
+> Now open `http://localhost:8585` (e-mail `admin@open-metadata.org`, password `admin`). Search for `revenue`, open the table, and look at **Owners**, **Description** and the tab **Lineage**. When you are finished, remove everything:
+> ```bash
+> cd ~/openmetadata && docker compose down -v --rmi all
+> docker run --rm -v "$PWD:/here" alpine rm -rf /here/docker-volume
+> ```
+>
+> **You should see:** the start takes a few minutes, plus the download. Then `5 tables sent`, `search 'revenue': ['mart_daily_revenue']`, `search 'email': ['customers', 'tmp_rina_test']` and `built from orders: ['mart_daily_revenue']`. In the browser, the owner is `team-data`, and in Lineage an arrow goes from `orders` to `mart_daily_revenue`. It is the same as your small page: a name, a text, an owner, a source. Only bigger, with a login, for 4,000 tables. Measured with OpenMetadata 2.1.2: 3.2 GB of memory, ready after 2 minutes and 20 seconds.
 
 ## @lab Lab: build a data quality gate
 Write the data contract for the orders feed and implement the gate that enforces it: row validation with quarantine, schema-drift detection, freshness, a robust volume monitor, and a distribution-shift measure. 26 tests check each piece and run the whole gate against deliberately broken versions of the data.
