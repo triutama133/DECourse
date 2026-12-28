@@ -210,6 +210,7 @@ You can run it locally for one date without the scheduler: `airflow dags test ko
 Points worth knowing:
 
 - **Operators and providers.** Airflow ships hundreds of integrations (databases, cloud services, dbt, Spark) as provider packages with ready-made operators and hooks, a major reason for its popularity. Use them to *trigger* work rather than doing heavy processing inside the Airflow worker.
+- **A different number of tasks every day** (one per file that arrived) is possible too: Module 4.4, Lesson 8.
 - **Keep DAG files light.** Airflow re-parses them continuously; code at the top level (database calls, big imports) runs on every parse and slows the whole system. Do heavy work inside tasks.
 - **Connections and variables** hold credentials and settings, ideally backed by a secrets manager, never hard-coded in the DAG.
 - **Airflow 3** (the current major line) moved authoring into the `airflow.sdk` package, split out an API server, versions DAGs, and added **assets**: you can declare that a task produces or consumes a dataset and schedule downstream work when the upstream asset updates. The same two-step pipeline can be written asset-style:

@@ -11,6 +11,7 @@ why: Dalam tutorial pemula, sebuah pipeline dianggap selesai saat data mendarat 
 - Menulis data contract formal mencakup skema, batasan nilai, kepemilikan tim, dan SLA, serta menegakkannya menggunakan validation gate dan tabel karantina
 - Mendeteksi anomali freshness, lonjakan/penurunan volume, pergeseran skema, dan drift distribusi menggunakan statistik robust untuk mencegah kelelahan notifikasi (alert fatigue)
 - Menjalankan manajemen insiden data secara profesional: deteksi dini, triase dampak, komunikasi transparan ke stakeholder, perbaikan data, dan post-mortem tanpa menyalahkan individu (blameless)
+- Menemukan tabel yang benar dengan data catalog, dan memeriksa secara otomatis bahwa setiap tabel punya deskripsi dan pemilik
 
 ## @prereq
 Modul 0.2 (lima penyebab rusaknya data), Modul 1.2 (validasi dan karantina), serta Modul 2.3 (dbt tests). Jalankan `pip install -r labs/mod-2-5/requirements.txt` untuk menginstal PyYAML dan pytest.
@@ -299,7 +300,7 @@ def volume_ok(today, history, tolerance):
   "outputs": [ { "namespace": "warehouse", "name": "fct_order_items" } ] }
 ```
 
-(Format di atas adalah representasi ringkas; event OpenLineage asli membawa metadata skema dan jumlah baris data). Di atas layer lineage, platform **Data Catalog** menambahkan dokumentasi kepemilikan tim, deskripsi bisnis, dan fitur pencarian metadata perusahaan.
+(Format di atas adalah representasi ringkas; event OpenLineage asli membawa metadata skema dan jumlah baris data). Di atas layer lineage, platform **Data Catalog** menambahkan dokumentasi kepemilikan tim, deskripsi bisnis, dan fitur pencarian metadata perusahaan (Anda membuatnya sendiri di Materi 13).
 
 **Ekosistem Perkakas (Tools).** Di dunia kerja nyata, Anda jarang membangun seluruh infrastruktur ini dari nol. Pustaka seperti *Great Expectations* dan *Soda* memungkinkan deklarasi assertions sebagai kode Python atau YAML deklaratif; *dbt data tests* mengamankan layer transformasi SQL; *pandera* memvalidasi skema DataFrame di memori; sementara *Elementary* serta platform observabilitas komersial (Monte Carlo, Acceldata) menyediakan deteksi anomali machine learning dan visualisasi lineage menyeluruh. Prinsip kerjanya identik dengan apa yang Anda pelajari di lab ini. Urutan adopsi yang rasional: mulai dari dbt tests dan ingestion quality gate sederhana, tambahkan pemantauan anomali volume pada tabel paling kritis, dan baru adopsi platform enterprise ketika pemeliharaan manual mulai membebani tim.
 
@@ -566,6 +567,145 @@ minta anggaran yang lebih besar sebelum mulai
 Kebanyakan angka salah adalah ketidakcocokan definisi, bukan kesalahan kode. Menuliskan definisi, grain, dan periode bersama peminta, sebagai kontrak singkat, mencegah membangun hal yang tepat untuk pertanyaan yang salah.
 :::
 
+## @part Menemukan data
+
+## @lesson Data catalog: tabel mana yang benar?
+Di kursus ini Anda selalu tahu di mana datanya. Di tempat kerja, hari-hari pertama berbeda: 4.000 tabel, dan tidak ada yang punya waktu. **Data catalog** adalah tempat Anda bisa mencari apa arti sebuah tabel, siapa yang merawatnya, dan apakah Anda boleh memakainya. Di materi ini Anda membuat yang kecil, karena sesudah itu Anda memahami semua yang besar.
+
+:::talk Empat tabel berisi pendapatan
+@teacher Minggu pertama Anda. Manajer Anda ingin pendapatan bulan Januari. Anda mencari "revenue" di warehouse dan menemukan `revenue`, `revenue_new`, `revenue_final_v2`, dan `mart_daily_revenue`. Keempatnya berisi baris. Angkanya berbeda semua.
+@ask Apa yang paling membantu Anda memilih?
+@choice Namanya: `final_v2` pasti yang terakhir | Semua orang yang pernah membuat `final_v2` sekarang tersenyum. Nama bukan janji. Coba lagi.
+@choice Ukurannya: tabel dengan baris terbanyak paling lengkap | Bisa jadi itu justru yang berisi duplikat. Coba lagi.
+@choice * Sebuah deskripsi, pemilik yang disebut namanya, dan dashboard mana yang membacanya | Betul. Yang dibaca dashboard keuangan, dengan tim yang menjawab pertanyaan tentangnya, itulah yang dipakai. Yang lain mungkin percobaan seseorang.
+@teacher Tanpa catalog, Anda bertanya kepada lima rekan, dan bulan depan orang baru berikutnya bertanya kepada lima orang yang sama.
+:::
+
+### Lima pertanyaan yang harus dijawab catalog
+
+| Pertanyaan | Contoh | Siapa yang tahu |
+|---|---|---|
+| Satu baris itu apa? | "Satu baris per hari, termasuk pesanan yang dibatalkan" | orang |
+| Siapa yang merawatnya? | `team-data` | orang |
+| Bolehkah saya memakainya? | `email` adalah data pribadi: tanya dulu | orang, dibantu mesin |
+| Apakah ia hidup? | 56 baris, dimuat hari ini pukul 02:10 | mesin |
+| Dari mana asalnya? | dibangun dari `orders` (lineage, Materi 6) | mesin |
+
+Lihat kolom terakhir. Mesin bisa mengisi **separuh** catalog, setiap malam, tanpa ada yang mengetik. Separuh lainnya hanya diketahui orang. Perusahaan yang membeli alat dan melupakan ini punya daftar mahal berisi deskripsi kosong.
+
+### Bagian mesin: database menggambarkan dirinya sendiri
+
+Setiap database punya tabel **tentang** tabel-tabelnya. Di PostgreSQL dan warehouse namanya `information_schema.tables` dan `information_schema.columns`; SQLite punya `sqlite_master` dan `pragma_table_info`. Program yang membacanya setiap malam disebut **crawler**. Itu hanya sebuah query:
+
+:::sqlsteps Crawler dalam dua query
+@data kopiku
+@stage 1. Tabel apa saja yang ada?
+SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name
+@say
+Database menjawab pertanyaan tentang dirinya sendiri. Tidak perlu dokumentasi.
+@stage 2. Kolom apa saja yang dimiliki setiap tabel?
+SELECT m.name AS table_name, p.name AS column_name, p.type FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name = 'customers'
+@say
+Tanpa syarat terakhir, Anda mendapat setiap kolom dari setiap tabel: bagian teknis dari sebuah catalog.
+:::
+
+:::drill sql Di tabel mana kolom ini ada?
+Seorang rekan ingin mengubah `order_id`. Tabel mana saja yang punya kolom dengan nama itu? Tampilkan `table_name`, diurutkan menurut nama. Tanya database-nya, jangan mengetik namanya sendiri.
+@data kopiku
+@names
+@ordered
+@starter
+SELECT m.name AS table_name
+FROM sqlite_master m
+JOIN pragma_table_info(m.name) p
+WHERE m.type = 'table'
+@check
+/sqlite_master/ ## Tanya sqlite_master tabel apa saja yang ada.
+/p\.name|column_name/ ## Bandingkan nama kolomnya (p.name).
+@hint
+Tambahkan `AND p.name = 'order_id'` dan sebuah `ORDER BY`.
+@solution
+SELECT m.name AS table_name
+FROM sqlite_master m
+JOIN pragma_table_info(m.name) p
+WHERE m.type = 'table' AND p.name = 'order_id'
+ORDER BY m.name;
+:::
+
+### Bagian orang: di dekat kode
+
+Deskripsi di wiki terpisah sudah usang setelah dua minggu. Simpan di tempat tabel itu dibuat. Maka orang yang mengubah tabel melihatnya, dan mengubah keduanya dalam pull request yang sama:
+
+```sql
+COMMENT ON TABLE mart_daily_revenue IS 'One row per day. Revenue in rupiah, cancelled orders included.';
+COMMENT ON COLUMN customers.email IS 'personal data';
+```
+
+`COMMENT ON` berfungsi di PostgreSQL, DuckDB, dan Snowflake. Di dbt, itu adalah `description:` di file YAML (Modul 2.3), dan `dbt docs generate` mengubahnya menjadi catalog kecil dengan pencarian dan lineage. Untuk tim dengan satu proyek dbt, itu sering sudah cukup.
+
+Mesin juga bisa **memeriksa** bagian orang. Ini bagian yang paling berguna, karena bisa berjalan di CI dan menghentikan tabel baru yang tidak mau dimiliki siapa pun:
+
+:::drill python Apa yang kurang?
+Tulis `missing(table)`. `table` adalah dictionary dengan `"about"`, `"owner"`, dan `"columns"` (nama kolom ke catatannya; teks kosong berarti tanpa catatan). Kembalikan daftar teks, dengan urutan ini: `"about"` kalau deskripsinya kosong, `"owner"` kalau pemiliknya kosong, lalu nama setiap kolom yang mengandung `email` atau `phone` dan **tidak** punya catatan.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("missing") ## Definisikan missing(table).
+missing({"about": "One row per order", "owner": "team-shop", "columns": {"order_id": ""}}) == [] ## Lengkap. Kolom biasa tidak butuh catatan.
+missing({"about": "", "owner": "", "columns": {}}) == ["about", "owner"] ## Tidak ada yang mendeskripsikan dan tidak ada yang memilikinya.
+missing({"about": "x", "owner": "y", "columns": {"email": "", "city": ""}}) == ["email"] ## Data pribadi tanpa catatan.
+missing({"about": "x", "owner": "y", "columns": {"email": "personal data", "home_phone": ""}}) == ["home_phone"] ## E-mail sudah punya catatan, telepon belum.
+@hint
+Mulai dengan daftar kosong. Dua `if` untuk `about` dan `owner`, lalu loop atas `table["columns"].items()`.
+@solution
+def missing(table):
+    found = [key for key in ("about", "owner") if not table[key]]
+    for column, note in table["columns"].items():
+        if ("email" in column or "phone" in column) and not note:
+            found.append(column)
+    return found
+:::
+
+### Alat-alat dengan nama besar
+
+| Jenis | Nama yang akan Anda dengar | Kapan |
+|---|---|---|
+| Sudah ada | dbt docs | satu tim, satu proyek dbt |
+| Bagian dari platform | Unity Catalog (Databricks), Horizon (Snowflake), Microsoft Purview, AWS Glue Data Catalog | hampir semuanya ada di satu platform itu |
+| Open source | DataHub, OpenMetadata | banyak sistem berbeda, dan ada yang menjalankan alatnya |
+| Dibeli | Atlan, Alation, Collibra | perusahaan besar dengan aturan dan auditor |
+
+DataHub dan OpenMetadata bisa berjalan di komputer Anda dengan Docker, tetapi berat: DataHub diuji dengan memori 8 GB, dan OpenMetadata meminta minimal 6 GB untuk Docker (dari dokumentasi mereka; kami tidak menjalankannya untuk materi ini). Anda tidak membutuhkannya untuk mempelajari idenya.
+
+**Satu kata, dua arti.** Di Modul 2.2, *catalog* adalah buku alamat Iceberg: ia memberi tahu engine di mana file sebuah tabel berada. *Data catalog* adalah untuk **orang**. Beberapa produk, seperti Unity Catalog, adalah keduanya. Dalam rapat, tanyakan yang mana yang dimaksud.
+
+### Mengapa catalog mati, dan bagaimana milik Anda hidup
+
+- **Mulai dengan 20 tabel yang dibaca dashboard**, bukan dengan semua 4.000. Mereka menjawab sebagian besar pertanyaan.
+- **Tulis yang mengejutkan orang.** "customer_id: id pelanggan" tidak membantu siapa pun. "Termasuk pesanan yang dibatalkan" menghemat satu rapat.
+- **Pemiliknya tim, bukan orang.** Orang pergi, tim tetap ada.
+- **Hapus.** Tabel yang tidak dibaca siapa pun selama 90 hari dan tidak dimiliki siapa pun: tanya, tunggu, lalu hapus. Catalog terbaik adalah yang lebih pendek.
+
+> 🛠 **Coba sendiri (20 menit, Python dengan DuckDB).** Jalankan catalog kecil sungguhan. Buat datanya dulu kalau `data/` belum ada (`python3 labs/shared/shopgen.py --out data`). Lalu:
+> ```bash
+> pip install duckdb
+> python3 labs/tryit/mini_catalog.py              # apa yang kurang?
+> python3 labs/tryit/mini_catalog.py revenue      # cari
+> ```
+> Buka halaman `catalog.html` yang ditulisnya di browser Anda dan pakai kotak pencariannya. Sekarang kerjakan bagian orang: di bagian 2 skrip, tambahkan `COMMENT ON TABLE` untuk `customers` dan untuk `products`, dan catatan pada `customers.full_name` dan `products.name`. Tiru bentuk komentar yang sudah ada di sana. Jalankan lagi. Apa yang Anda lakukan dengan `tmp_rina_test`?
+>
+> **Seharusnya Anda melihat:** mula-mula `2 of 5 tables are complete`. `customers` punya `no description, no owner, full_name: personal data?`. Untuk `products`, mesin juga bertanya `name: personal data?`, dan itu alarm palsu: itu nama sebuah kopi. Mesin bisa curiga; orang yang memutuskan, dan menulis catatannya. Setelah komentar Anda, ia berkata `4 of 5`. Yang kelima, `tmp_rina_test`, adalah salinan semua pelanggan dengan alamat e-mail mereka, tanpa pemilik. Jangan dideskripsikan: tanya Rina, lalu hapus. Mencari `email` juga menemukan salinan itu, dan justru karena itulah catalog penting ketika seseorang meminta datanya dihapus. Diukur dengan DuckDB 2.0.1.
+
+:::ask Perusahaan Anda membeli data catalog. Setelah enam bulan tidak ada yang memakainya: sebagian besar deskripsinya kosong. Apa yang paling membantu sejak awal?
+@options
+alat dengan crawler lebih cepat dan lebih banyak konektor
+satu orang yang mendeskripsikan semua 4.000 tabel
+* aturan: tak ada tabel baru tanpa pemilik dan teks
+@why
+Crawler sudah mengisi bagian teknis. Bagian orang tetap kosong sampai menjadi bagian dari pekerjaan biasa: deskripsi datang bersama pull request, dan CI memeriksanya. Satu orang tidak mungkin tahu arti 4.000 tabel.
+:::
+
 ## @lab Lab: membangun data quality gate
 Tulis spesifikasi data contract resmi untuk feed transaksi pesanan KopiKu dan implementasikan quality gate Python yang menegakkannya secara ketat: validasi integritas baris data dengan isolasi karantina, deteksi pergeseran skema (schema drift), pemantauan kesegaran data (freshness), pemantauan volume anomali berbasis Median-dan-MAD, serta kalkulasi pergeseran distribusi (Total Variation Distance). Sebanyak 26 pengujian otomatis akan memverifikasi setiap fungsi dan menguji keandalan gerbang Anda terhadap variasi data yang sengaja dirusak.
 
@@ -716,6 +856,14 @@ Unit test mengevaluasi keabsahan data yang tiba; monitoring mengevaluasi apakah 
 - [ ] Salinan lengkap baris yang dihapus di tabel terpisah yang dikunci selama satu tahun
 
 > Anda harus bisa menunjukkan bahwa penghapusan terjadi, tetapi menyimpan data pribadi yang diminta untuk dihapus justru menggagalkannya. Catat id sumber dan waktunya saja.
+
+### Sebuah crawler membaca `information_schema` setiap malam. Bagian data catalog mana yang TIDAK bisa diisinya?
+- [ ] Nama dan tipe semua kolom di dalam sebuah tabel
+- [ ] Daftar semua tabel yang baru ditambahkan ke warehouse sejak kemarin
+- [x] Apa arti satu baris, dan tim mana yang menjawab untuk tabel itu
+- [ ] Di berapa tabel kolom bernama `order_id` ada
+
+> Database tahu strukturnya sendiri, tetapi tidak tahu artinya. Deskripsi dan pemilik berasal dari orang, jadi simpan di dekat kode dan biarkan CI menolak tabel tanpa keduanya.
 
 ## @resources
 - [Dokumentasi Great Expectations](https://docs.greatexpectations.io/)

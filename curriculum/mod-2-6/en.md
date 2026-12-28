@@ -12,6 +12,7 @@ why: Every job post says Snowflake, BigQuery or Redshift, and every bootcamp sho
 - Estimate and reduce the cost of a query under scan-based and time-based pricing
 - Load data in bulk with well-sized files, and explain result caching, concurrency and queueing
 - Compare Snowflake, BigQuery and Redshift accurately, and choose between a warehouse and a lakehouse
+- Choose between a view, a materialized view and your own small table, and say how old the answer may be
 
 ## @prereq
 Modules 1.4 (dimensional modeling) and 2.1 (columnar storage and Parquet) help (Module 3.4 covers cloud billing and FinOps later). The lab is plain Python and needs no cloud account.
@@ -960,6 +961,8 @@ def pick_table(question_columns, rollups):
     return min(fits)[1] if fits else "fact_orders"
 :::
 
+**Or let the warehouse keep the small table for you?** That is a materialized view: Lesson 15.
+
 **And files that stay outside?** An **external table** lets the warehouse read Parquet files in your bucket without loading them. That is good for old logs that you open twice a year. For a dashboard that is opened every day, load the data into a **native table**: the warehouse then knows more about it and reads less.
 
 > 🛠 **Try it (15 min, Python with DuckDB).** Generate `data/orders.csv` first if it is not present yet (`python3 labs/shared/shopgen.py --out data`). Load the rows of `data/orders.csv` whose `total_idr` is all digits and whose `order_ts` survives `TRY_CAST`, and make a bigger fact table by repeating them 300 times (`CROSS JOIN range(300)`), with `order_date`, `payment_method`, `status` (lowercased and trimmed: the file spells it several ways) and `total_idr`. Build a rollup at the grain `(order_date, payment_method, status)` with `count(*)` and `sum(total_idr)`. Answer the dashboard question "revenue per payment method, not cancelled, 10 to 16 January" from both tables, check that the answers are identical, and time each query five times.
@@ -1256,6 +1259,145 @@ The list of buckets must be empty. The third command removes a permission that t
 
 **What you can now say in an interview:** "I built a small lakehouse on AWS with S3, Glue and Athena, deployed it with CloudFormation, worked with a least-privilege user instead of root, and cut the bytes scanned by a factor of 655 with Parquet and partitions."
 
+## @part Saved answers
+
+## @lesson Materialized views: save the answer, and know how old it is
+Forty people open the same dashboard every morning. Forty times the warehouse adds up the same two billion rows and finds the same number. Why not calculate it once and keep the answer? That is easy. The difficult part comes one minute later, when a new sale arrives and the saved answer is **old**.
+
+### A saved question and a saved answer
+
+| | What is stored | Reading it | Is it new? |
+|---|---|---|---|
+| **View** | the question (the SQL) | slow: calculates every time | always |
+| **Materialized view** | the question **and** the answer | fast | only since the last **refresh** |
+| **Your own table** | the answer | fast | when your pipeline has run |
+
+Watch the answer become old. SQLite has no materialized views, so a table plays that part:
+
+:::sqlsteps The answer becomes old
+@data kopiku
+@stage 1. Save the question and save the answer
+CREATE VIEW v_status AS SELECT status, COUNT(*) AS orders FROM orders GROUP BY status; CREATE TABLE saved_status AS SELECT * FROM v_status; SELECT * FROM saved_status ORDER BY status
+@say
+The view keeps only the SQL. The table keeps these rows.
+@stage 2. A new order arrives. Ask the view
+INSERT INTO orders VALUES (900, 1, '2026-01-31', 'paid', 'card', 0); SELECT * FROM v_status WHERE status = 'paid'
+@say
+The view calculates again, so it knows the new order.
+@stage 3. Ask the saved answer
+SELECT * FROM saved_status WHERE status = 'paid'
+@say
+One order fewer. Nothing is broken and there is no error: the answer is simply from before.
+@stage 4. Refresh: throw the answer away and calculate again
+DELETE FROM saved_status; INSERT INTO saved_status SELECT * FROM v_status; SELECT * FROM saved_status WHERE status = 'paid'
+@say
+Now they are the same again, until the next order.
+:::
+
+:::talk Two numbers in one meeting
+@teacher The sales manager says: "Today we have 701 million." The finance manager looks at the dashboard and says: "No, 700." Both look at you.
+@ask The dashboard reads a materialized view that is refreshed every hour. What do you check first?
+@choice Whether the SQL of the dashboard has a mistake | Possible, but it was right yesterday. There is a much quicker check. Try again.
+@choice * When the view was last refreshed | Yes. If the last refresh was 40 minutes ago, both numbers are right, each for its own moment. Nobody made a mistake.
+@choice Whether somebody deleted one million of revenue | Do not start with the worst idea. Try again.
+@teacher Better: make this question unnecessary. Write "as of 09:00" under every number that comes from a saved answer. One small line saves you many meetings.
+:::
+
+### Refresh: who has to wait?
+
+In PostgreSQL you say when:
+
+```sql
+CREATE MATERIALIZED VIEW mv_daily AS
+SELECT day, shop, count(*) AS sales, sum(total_idr) AS revenue_idr FROM sales GROUP BY day, shop;
+
+REFRESH MATERIALIZED VIEW mv_daily;                  -- readers must wait
+CREATE UNIQUE INDEX ON mv_daily (day, shop);
+REFRESH MATERIALIZED VIEW CONCURRENTLY mv_daily;     -- readers see the old answer until the new one is ready
+```
+
+Two things surprise people. PostgreSQL never refreshes by itself: without a schedule the answer stays old for ever. And a refresh calculates **everything** again, even if only one row is new.
+
+### Each warehouse has other rules
+
+The name is the same, the promise is not. This is a favourite interview question:
+
+| | Who refreshes | Can you read an old answer? | Good to know |
+|---|---|---|---|
+| **PostgreSQL** | you | yes | any query is allowed; always the full calculation |
+| **BigQuery** | BigQuery, normally 5 to 30 minutes after a change | no, for the normal (incremental) kind: it adds the newest rows while you read | even a query on the **big** table can use the saved answer by itself (*smart tuning*) |
+| **Snowflake** | Snowflake, in the background, and you pay for that work | no | one table only, no joins; needs the Enterprise Edition |
+
+For joins, Snowflake has the **dynamic table**: you write the query and the age you accept (`TARGET_LAG = '1 hour'`), and Snowflake keeps it that fresh. (These rules are from the makers' documentation in December 2026, not measured by us. Rules change: read the page again before you decide.)
+
+### Or build the small table yourself
+
+Lesson 11 showed the rollup, and Module 2.3 the incremental model of dbt. They are saved answers too, but **you** decide what is calculated again. If only today's sales are new, replace only today:
+
+:::drill sql Refresh only one day
+The table `saved_daily` holds one row per day, but the row of `2026-01-10` is wrong (a late order arrived). Replace **only that day**: delete it, then insert it again, calculated from `orders`. Two statements. It must be safe to run twice.
+@data kopiku
+@verify
+SELECT order_date, orders FROM saved_daily WHERE order_date BETWEEN '2026-01-09' AND '2026-01-15' ORDER BY order_date
+@starter
+CREATE TABLE IF NOT EXISTS saved_daily AS
+SELECT order_date, 0 AS orders FROM orders WHERE order_date = '2026-01-10' GROUP BY order_date
+UNION ALL
+SELECT order_date, COUNT(*) FROM orders WHERE order_date <> '2026-01-10' GROUP BY order_date;
+-- write your two statements below this line
+
+@check
+/delete\s+from\s+saved_daily\s+where/ ## Delete one day, not the whole table: you need a WHERE.
+/insert\s+into\s+saved_daily/ ## Then insert the day again.
+@hint
+`DELETE FROM saved_daily WHERE order_date = '2026-01-10';` and then `INSERT INTO saved_daily SELECT order_date, COUNT(*) FROM orders WHERE ... GROUP BY order_date;`
+@solution
+CREATE TABLE IF NOT EXISTS saved_daily AS
+SELECT order_date, 0 AS orders FROM orders WHERE order_date = '2026-01-10' GROUP BY order_date
+UNION ALL
+SELECT order_date, COUNT(*) FROM orders WHERE order_date <> '2026-01-10' GROUP BY order_date;
+DELETE FROM saved_daily WHERE order_date = '2026-01-10';
+INSERT INTO saved_daily SELECT order_date, COUNT(*) FROM orders WHERE order_date = '2026-01-10' GROUP BY order_date;
+:::
+
+### Is it worth it?
+
+A saved answer is not free. Every refresh costs about as much as asking the big question once. It pays when people read **more often** than you refresh:
+
+:::drill python Save the answer, or ask again?
+Write `cheaper(reads, refreshes, big, small)` for one day. Without a saved answer, every read costs `big`. With one, every refresh costs `big` and every read costs `small`. Return `"save"` when saving is cheaper, otherwise `"ask"` (also when both cost the same: fewer things to look after).
+@starter
+# write your function below this line
+
+@check
+defines("cheaper") ## Define cheaper(reads, refreshes, big, small).
+cheaper(400, 1, 8000, 10) == "save" ## 400 readers, one refresh per night.
+cheaper(5, 24, 8000, 10) == "ask" ## Refreshed every hour for five readers: 24 big questions instead of 5.
+cheaper(1, 1, 8000, 0) == "ask" ## The same cost: keep it simple.
+@hint
+Compare `refreshes * big + reads * small` with `reads * big`.
+@solution
+def cheaper(reads, refreshes, big, small):
+    return "save" if refreshes * big + reads * small < reads * big else "ask"
+:::
+
+> 🛠 **Try it (15 min, PostgreSQL).** Use the PostgreSQL container of Module 1.3 (`docker start kopiku-pg`, or the `docker run` line in its Lesson 13). The script makes two million sales, a view and a materialized view, and then plays this whole lesson. **Before you run it**, open the file and write down: how much faster is the saved answer, and how long must a reader wait in part 4?
+> ```bash
+> export DATABASE_URL=postgresql://postgres:dev@localhost:5432/postgres
+> python3 labs/tryit/saved_answers.py
+> ```
+>
+> **You should see:** the view and the materialized view both say `700,010,000`, in about `47` ms and less than `0.5` ms. After one new sale the view says `701,010,000` and the materialized view still `700,010,000`. A normal refresh makes the reader wait: `1.0 s`, because the script holds the refresh open for one second. `CONCURRENTLY` first says `cannot refresh materialized view`, because the unique index is missing; with it, the reader waited `0.0 s`. Replacing only one day took about `0.07` s against `0.14` s for everything. That gap grows with the table: with ten years of data, one day is still one day. Measured with PostgreSQL 16.
+
+:::ask A materialized view in PostgreSQL shows yesterday's numbers. No job failed. What is the most likely reason?
+@options
+the base table was locked during the night
+* nobody has planned a `REFRESH` for it
+the view needs a new index on the day
+@why
+PostgreSQL does not refresh by itself. A job that does not exist cannot fail, so nobody gets an alarm. Put the refresh in your orchestrator after the load, and test the age of the answer (freshness, Module 2.5).
+:::
+
 ## @lab Lab: how a warehouse saves work
 Model the mechanisms of this module in plain Python: micro-partitions with zone maps, pruning and scanning, a clustering-quality measure, query cost, distribution styles and join data movement, bulk-load planning, a result cache, and a queue of concurrent queries. The tests (42) check each rule, and let you reproduce the key measurement: the same query scanning 100 of 100 partitions on random data and about 3 of 100 on clustered data.
 
@@ -1412,6 +1554,14 @@ In a warehouse, cost is the amount of data a query touches. Layout, column choic
 - [ ] A tumbling window trigger, because schedule triggers cannot reach private servers
 
 > The Azure integration runtime reaches public endpoints. A self-hosted integration runtime runs inside the private network and connects out to Data Factory, so the database never has to be exposed.
+
+### A dashboard on a PostgreSQL materialized view is blocked for seconds every hour, while the view is refreshed. What repairs it?
+- [ ] Refresh every minute, so that each single refresh has less to do
+- [x] A unique index on the view, and then `REFRESH ... CONCURRENTLY`
+- [ ] Change it into a normal view, because a normal view is never refreshed
+- [ ] An index on the big base table
+
+> A normal refresh locks the readers out. `CONCURRENTLY` lets them read the old answer until the new one is ready, and it needs a unique index. Refreshing more often does not help, because each refresh calculates everything again. A normal view would calculate the big question at every click.
 
 ## @resources
 - [Snowflake documentation: micro-partitions and data clustering](https://docs.snowflake.com/en/user-guide/tables-clustering-micropartitions)

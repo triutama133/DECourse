@@ -210,6 +210,7 @@ Anda dapat menguji DAG di atas secara lokal untuk satu tanggal spesifik tanpa pe
 Prinsip penting dalam pengoperasian Airflow:
 
 - **Operators dan Providers.** Airflow menyediakan ekosistem ratusan paket provider resmi (konektor database, cloud services AWS/GCP/Azure, dbt, Spark) dengan operator dan hooks siap pakai. Manfaatkan operator ini untuk *memicu* eksekusi eksternal daripada membebani worker Airflow dengan komputasi berat.
+- **Jumlah task yang berbeda setiap hari** (satu per file yang datang) juga bisa: Modul 4.4, Materi 8.
 - **Jaga file DAG tetap ringan.** Engine DAG processor Airflow mem-parsing seluruh file Python di direktori DAG secara berkala (setiap beberapa detik). Kode yang diletakkan di top-level (seperti koneksi database aktif, query berat, atau import pustaka raksasa) akan dieksekusi di setiap siklus parsing dan memperlambat seluruh scheduler. Simpan kode komputasi hanya di dalam badan fungsi task.
 - **Connections dan Variables.** Kelola kredensial rahasia dan parameter konfigurasi menggunakan fitur Connections dan Variables Airflow yang terintegrasi dengan secret manager (HashiCorp Vault, AWS Secrets Manager), hindari hardcoding kredensial di dalam file Python.
 - **Airflow 3** (rilis arsitektur modern) memindahkan penulisan DAG ke package `airflow.sdk`, memisahkan API server mandiri, mendukung versioning DAG, dan memperkenalkan konsep **assets**: Anda dapat mendeklarasikan bahwa suatu task menghasilkan dataset tertentu dan menjadwalkan task hilir secara otomatis saat asset hulu diperbarui:

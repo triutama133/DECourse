@@ -14,6 +14,7 @@ why: Tutorials test SELECT and WHERE on a few rows. In production a query that r
 - Translate a query between SQLite, PostgreSQL, DuckDB and the cloud warehouses, and recognise the dialect differences that silently change an answer
 - Explain what goes wrong when two people change the same row, and prevent it with transactions, locks and the right isolation level
 - Hear which of seven patterns is hidden in an interview question, and say the grain, the ties and the missing days before typing
+- Diagnose a slow query from its plan (loops, wrong guesses, wasted reads), and prove with a measurement that your cure works
 
 ## @prereq
 Module 0.3 (joins, GROUP BY, NULL, CTEs). You can prototype Part A in the browser SQL Sandbox; to complete the module and generate a proof code, save all 10 Part A queries in `labs/mod-1-3/answers.sql` (checked with Python's built-in SQLite), complete Part B in PostgreSQL (an embedded copy is installed by `pip`, so Docker is optional), and run `python3 scripts/prove.py mod-1-3`.
@@ -972,7 +973,7 @@ After a big load, the notes are old. The database still believes the table has 1
 ANALYZE orders;     -- count again and write new notes
 ```
 
-In `EXPLAIN ANALYZE`, compare `rows=` in the guess with `rows=` in the actual part. If they are 1,000 times apart, start with `ANALYZE`.
+In `EXPLAIN ANALYZE`, compare `rows=` in the guess with `rows=` in the actual part. If they are 1,000 times apart, start with `ANALYZE`. (In Lesson 15 you do this with a real slow query.)
 
 ### Old versions of a row: VACUUM
 
@@ -1389,6 +1390,203 @@ group the orders by date and take the average
 remove the days that have an unusual number
 @why
 `GROUP BY` returns only days that exist in the table, so the average would leave out the zeros and be too high. The calendar brings the empty days back.
+:::
+
+## @part Practice with slow plans
+
+## @lesson The clinic: five slow queries and their plans
+In Lesson 7 you learned the words of a plan. A doctor does not learn from words alone, but from patients. Here are five. Each one is slow for a different reason, and together they are most of what you will meet at work.
+
+### Three questions for every plan
+
+Do not read a plan from the first line to the last. Ask three questions:
+
+1. **Where does the time go?** In `actual time=6.1..24.1`, the second number is when the step was finished, in milliseconds. It is the time of **one** loop, so multiply it by `loops`. It also contains the time of the steps below it.
+2. **Where was the guess wrong?** Compare `rows=` in the first brackets (the guess) with `rows=` in the second (the truth). Twice as many is normal. A thousand times as many is your answer.
+3. **What was read for nothing?** Look for `Rows Removed by Filter`, a big number in `Buffers`, and the word `Disk`.
+
+:::talk 24 milliseconds is fast, isn't it?
+@teacher A query takes 1.3 seconds. You look for the slow step, and in the middle of the plan stands this line: `Seq Scan on orders o (actual time=6.118..24.058 rows=2 loops=60)`.
+@ask How much time did this step take altogether?
+@choice 24 milliseconds, so the problem is somewhere else | That is one loop. Look at the last word of the line. Try again.
+@choice 60 milliseconds, because of `loops=60` | `loops` is not a time. It says how often the step was repeated. Try again.
+@choice * About 1.4 seconds: 24 milliseconds, 60 times | Yes, it is nearly the whole query. The table was read from start to end 60 times. (The clock itself costs a little, so the sum can be larger than the total.)
+@teacher Small times with many loops are the easiest thing to miss in a plan. Always multiply.
+:::
+
+:::drill python Find the step with the wrong guess
+Write `worst_guess(steps)`. `steps` is a list of `(name, guessed_rows, real_rows)`. Return the name of the step where guess and truth are the furthest apart, in either direction: 1 guessed and 1000 real is as bad as 1000 guessed and 1 real. Count a 0 as 1, so you never divide by zero.
+@starter
+# write your function below this line
+
+@check
+defines("worst_guess") ## Define worst_guess(steps).
+worst_guess([("scan", 200000, 200000), ("join", 1, 300000)]) == "join" ## Guessed 1, got 300,000.
+worst_guess([("scan", 1000, 1), ("join", 50, 100)]) == "scan" ## Too high is also wrong: 1000 times against 2 times.
+worst_guess([("scan", 100000, 300000), ("filter", 1, 50)]) == "filter" ## Compare how many times, not how many rows.
+worst_guess([("empty", 5, 0), ("scan", 10, 20)]) == "empty" ## Zero rows counts as 1.
+@hint
+For each step: `a, b = max(guess, 1), max(real, 1)`. The distance is `max(a, b) / min(a, b)`. Use it as the `key` of `max(steps, key=...)`.
+@solution
+def worst_guess(steps):
+    def times_off(step):
+        a, b = max(step[1], 1), max(step[2], 1)
+        return max(a, b) / min(a, b)
+    return max(steps, key=times_off)[0]
+:::
+
+### Open the clinic
+
+Now on your own computer, with a real PostgreSQL. The script `labs/tryit/slow_clinic.py` builds the tables (200,000 customers, 400,000 orders) and shows you one patient at a time. You can try any cure: it is rolled back afterwards, so you cannot break anything.
+
+> 🛠 **Try it (40 min, PostgreSQL).** Start the same container as in Lesson 13 (`docker start kopiku-pg`, or the `docker run` line there), set `DATABASE_URL`, and open the clinic:
+> ```bash
+> export DATABASE_URL=postgresql://postgres:dev@localhost:5432/postgres
+> python3 labs/tryit/slow_clinic.py                    # the waiting room
+> python3 labs/tryit/slow_clinic.py 1                  # patient 1: the query and its plan
+> python3 labs/tryit/slow_clinic.py 1 "ANALYZE"        # try a cure: any SQL, or a rewritten SELECT
+> ```
+> For each of the five: ask the three questions, write **one sentence** ("it is slow because ..."), then try your cure. Read on only after that. `python3 labs/tryit/slow_clinic.py --clean` removes everything.
+>
+> **You should see:** after every cure, the new plan and a line like `before 71.8 ms, after 0.0 ms. Same answer: yes`. Four of the five can become at least twice as fast. `ANALYZE` does nothing for patient 1. Your times will differ from ours; the row counts will not. Measured with PostgreSQL 16.
+
+### Patient 1: the search box
+
+```text
+Seq Scan on customers  (cost=0.00..4664.00 rows=1000 width=26) (actual time=0.415..93.429 rows=1 loops=1)
+  Filter: (lower(email) = 'user777@example.com'::text)
+  Rows Removed by Filter: 199999
+```
+
+Question 3 finds it: 199,999 rows were read for nothing. There **is** an index on `email`, but the query asks for `lower(email)`. In Lesson 7 you repaired this by keeping the column bare. Here you cannot: customers really do type their address in capitals. So build the index on what the query asks for:
+
+```sql
+CREATE INDEX ON customers (lower(email));     -- 72 ms becomes 0.05 ms
+```
+
+### Patient 2: the morning after the import
+
+```text
+->  Nested Loop  (cost=0.84..12.88 rows=1 width=11) (actual time=0.041..401.626 rows=300000 loops=1)
+      ->  Index Scan using imported_batch_idx on imported i  (... rows=1 ...) (... rows=300000 loops=1)
+      ->  Index Scan using customers_pkey on customers c  (... rows=1 ...) (... rows=1 loops=300000)
+```
+
+:::ask What is wrong with patient 2?
+@options
+there is no index on the column `batch`
+* the database expected 1 row and got 300,000
+the customers table is too large to be joined
+@why
+Question 2 finds it. For one row, looking up one customer is the best plan. For 300,000 rows it means 300,000 trips. The statistics are from before last night's import. The index on `batch` exists and was used.
+:::
+
+The cure is `ANALYZE imported`. You do not tell the database what to do; you give it true numbers, and it chooses a hash join by itself: 525 ms becomes 212 ms. PostgreSQL does this alone after a while, but your report starts right after the load. So make `ANALYZE` **the last line of every big load**.
+
+### Patient 3: the export
+
+```text
+Sort  (cost=65203.78..66203.78 rows=400000 width=73) (actual time=224.321..277.766 rows=400000 loops=1)
+  Sort Method: external merge  Disk: 35256kB
+```
+
+The word `Disk` jumps out. The sort did not fit into its memory (`work_mem`, 4 MB by default), so PostgreSQL used the disk. Every book says: give it more memory. Try it:
+
+```sql
+SET LOCAL work_mem = '100MB';                 -- 262 ms becomes 271 ms
+```
+
+The word `Disk` is gone, `quicksort Memory: 52914kB` stands there, and the query is **not faster**. This computer has a quick disk, and sorting 400,000 rows is work in memory too. On a slow disk, or with fifty people sorting at once, the result can be very different.
+
+That is the most important lesson of the clinic: **a cure from a book is only an idea. Measure it.** What does help? An index in the right order (`total_idr DESC, order_id`) brings it to 162 ms. But the best question goes to a person, not to the database: "Do you really read all 400,000 rows?" If the answer is "only the top 100", `LIMIT 100` makes it 84 ms. The script then says `Same answer: NO`, and that is correct: it is another question, so ask before you change it.
+
+### Patient 4: sixty full reads
+
+You met this one at the start: `Seq Scan on orders ... loops=60`. For each of the 60 customers on the page, the subquery reads all 400,000 orders. There are two cures, and it is good to know both:
+
+| Cure | Before | After |
+|---|---|---|
+| `CREATE INDEX ON orders (customer_id)` | 1,270 ms | 0.2 ms |
+| Rewrite: `LEFT JOIN` and `GROUP BY`, one read for everybody | 1,270 ms | 49 ms |
+
+For a page with 60 customers, the index wins. For a report on **all** customers, the rewritten query is the right one, because then you need every order anyway. Practise the second one:
+
+:::drill sql One read for everybody
+This query runs its subquery once per customer. Rewrite it with **one** join and `GROUP BY`, without a subquery. Same result: `customer_id` and `last_order` for **every** customer, sorted by `customer_id`. A customer without orders shows NULL.
+@data kopiku
+@names
+@ordered
+@starter
+SELECT c.customer_id,
+       (SELECT MAX(o.order_date) FROM orders o WHERE o.customer_id = c.customer_id) AS last_order
+FROM customers c
+ORDER BY c.customer_id;
+@check
+!/\(\s*select/ ## No subquery: read the orders only once.
+/left\s+(outer\s+)?join/ ## A LEFT JOIN keeps the customers who never ordered.
+/group\s+by/ ## One row per customer: GROUP BY.
+@hint
+`FROM customers c LEFT JOIN orders o ON o.customer_id = c.customer_id GROUP BY c.customer_id`
+@solution
+SELECT c.customer_id, MAX(o.order_date) AS last_order
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.customer_id
+GROUP BY c.customer_id
+ORDER BY c.customer_id;
+:::
+
+### Patient 5: page 15,001
+
+```text
+Limit  (cost=12455.67..12456.50 rows=20 width=12) (actual time=57.733..57.737 rows=20 loops=1)
+  ->  Index Scan using orders_pkey on orders  (... rows=400000 ...) (actual time=0.046..49.435 rows=300020 loops=1)
+```
+
+There is an index, and it is used. But look at `rows=300020`: `OFFSET 300000` cannot jump. The database walks past 300,000 rows, throws them away, and gives you 20. Page 1 is quick, page 15,001 is slow, and every page is a little slower than the one before.
+
+The cure: remember the **last id** the reader saw, and start there. This is called **keyset pagination**. Now 4 pages are read instead of 5,438, and the query takes 0.03 ms:
+
+```sql
+SELECT order_id, total_idr FROM orders WHERE order_id > 300000 ORDER BY order_id LIMIT 20;
+```
+
+It has a price: you can go to the **next** page, but no longer jump to page 15,001. Nearly nobody does that. For you as a data engineer it matters every day: many APIs (Module 1.6) and big copies work exactly like this.
+
+:::drill sql The next page
+The reader sees the orders sorted by `order_id`, four per page. The last one they saw was order `108`. Show the next four: `order_id` and `status`, without `OFFSET`.
+@data kopiku
+@names
+@ordered
+@starter
+-- write your query below this line
+
+@check
+!/offset/ ## Do not walk past the old rows: no OFFSET.
+/order_id\s*>\s*108/ ## Start after the last id that was seen.
+/order\s+by/ ## Without ORDER BY, "the next four" has no meaning.
+@hint
+`WHERE order_id > 108 ORDER BY order_id LIMIT 4`
+@solution
+SELECT order_id, status FROM orders WHERE order_id > 108 ORDER BY order_id LIMIT 4;
+:::
+
+### Your card for the wall
+
+| You see | Think of | Try first |
+|---|---|---|
+| `Rows Removed by Filter` is huge, few rows come back | no index fits the condition | bare column, or an index on the expression |
+| guess 1, truth 300,000 | old statistics | `ANALYZE` |
+| `Disk` in a sort | too much is being sorted | fewer rows; then an index; then memory, and measure |
+| small time, large `loops` | a query inside a query | an index for few rows, a join for many |
+| `Limit` over a step with very many rows | `OFFSET` | start after the last id |
+
+:::ask A plan says `Sort Method: external merge Disk: 35256kB`. A colleague wants to raise `work_mem` for the whole server. What do you do?
+@options
+agree, because a sort on disk is always the slow step
+* try it for this one query first, and compare the times
+refuse, since memory settings must never be changed
+@why
+`SET LOCAL work_mem` changes it for one transaction, so you can measure without risk. For the whole server the memory counts per sort and per connection: 100 MB times 50 busy connections is 5 GB, and the server can run out.
 :::
 
 ## @lab Lab: window-function puzzles and a PostgreSQL tuning exercise

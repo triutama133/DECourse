@@ -14,6 +14,7 @@ why: Tutorial menguji SELECT dan WHERE pada beberapa baris. Di produksi, query y
 - Menerjemahkan query antara SQLite, PostgreSQL, DuckDB, dan warehouse cloud, serta mengenali perbedaan dialek yang diam-diam mengubah jawaban
 - Menjelaskan apa yang salah ketika dua orang mengubah baris yang sama, dan mencegahnya dengan transaksi, lock, dan isolation level yang tepat
 - Mendengar pola mana dari tujuh pola yang tersembunyi dalam pertanyaan wawancara, dan menyebutkan grain, nilai seri, serta hari yang kosong sebelum mengetik
+- Mendiagnosis query lambat dari rencananya (loops, tebakan salah, pembacaan sia-sia), dan membuktikan dengan pengukuran bahwa obat Anda bekerja
 
 ## @prereq
 Modul 0.3 (join, GROUP BY, NULL, CTE). Anda dapat membuat prototipe Bagian A di SQL Sandbox browser; untuk menyelesaikan modul dan menghasilkan kode bukti penyelesaian, simpan kesepuluh query Bagian A di `labs/mod-1-3/answers.sql` (diperiksa dengan SQLite bawaan Python), selesaikan Bagian B di PostgreSQL (salinan tertanam dipasang oleh `pip`, jadi Docker opsional), lalu jalankan `python3 scripts/prove.py mod-1-3`.
@@ -972,7 +973,7 @@ Setelah pemuatan besar, catatannya basi. Database masih percaya tabelnya berisi 
 ANALYZE orders;     -- hitung lagi dan tulis catatan baru
 ```
 
-Di `EXPLAIN ANALYZE`, bandingkan `rows=` pada tebakan dengan `rows=` pada bagian actual. Kalau bedanya 1.000 kali, mulailah dengan `ANALYZE`.
+Di `EXPLAIN ANALYZE`, bandingkan `rows=` pada tebakan dengan `rows=` pada bagian actual. Kalau bedanya 1.000 kali, mulailah dengan `ANALYZE`. (Di Materi 15 Anda melakukannya dengan query lambat sungguhan.)
 
 ### Versi lama sebuah baris: VACUUM
 
@@ -1389,6 +1390,203 @@ kelompokkan pesanan per tanggal lalu ambil rata-rata
 buang hari yang jumlahnya tidak biasa
 @why
 `GROUP BY` hanya mengembalikan hari yang ada di tabel, jadi rata-ratanya mengabaikan angka nol dan terlalu tinggi. Kalender mengembalikan hari-hari yang kosong.
+:::
+
+## @part Latihan dengan rencana yang lambat
+
+## @lesson Klinik: lima query lambat dan rencananya
+Di Materi 7 Anda belajar kata-kata dalam sebuah rencana. Seorang dokter tidak belajar dari kata-kata saja, tetapi dari pasien. Di sini ada lima. Masing-masing lambat karena alasan yang berbeda, dan bersama-sama mereka mewakili sebagian besar yang akan Anda temui di tempat kerja.
+
+### Tiga pertanyaan untuk setiap rencana
+
+Jangan membaca rencana dari baris pertama sampai terakhir. Ajukan tiga pertanyaan:
+
+1. **Ke mana waktunya pergi?** Pada `actual time=6.1..24.1`, angka kedua adalah saat langkah itu selesai, dalam milidetik. Itu waktu **satu** putaran, jadi kalikan dengan `loops`. Di dalamnya juga ada waktu langkah-langkah di bawahnya.
+2. **Di mana tebakannya salah?** Bandingkan `rows=` di kurung pertama (tebakan) dengan `rows=` di kurung kedua (kenyataan). Dua kali lipat itu wajar. Seribu kali lipat adalah jawaban Anda.
+3. **Apa yang dibaca dengan sia-sia?** Cari `Rows Removed by Filter`, angka besar di `Buffers`, dan kata `Disk`.
+
+:::talk 24 milidetik itu cepat, bukan?
+@teacher Sebuah query butuh 1,3 detik. Anda mencari langkah yang lambat, dan di tengah rencana ada baris ini: `Seq Scan on orders o (actual time=6.118..24.058 rows=2 loops=60)`.
+@ask Berapa lama langkah ini seluruhnya?
+@choice 24 milidetik, jadi masalahnya ada di tempat lain | Itu satu putaran. Lihat kata terakhir di baris itu. Coba lagi.
+@choice 60 milidetik, karena `loops=60` | `loops` bukan waktu. Ia mengatakan berapa kali langkah itu diulang. Coba lagi.
+@choice * Sekitar 1,4 detik: 24 milidetik, 60 kali | Betul, itu hampir seluruh query. Tabelnya dibaca dari awal sampai akhir 60 kali. (Jamnya sendiri makan sedikit waktu, jadi jumlahnya bisa lebih besar dari total.)
+@teacher Waktu kecil dengan banyak putaran adalah hal yang paling mudah terlewat dalam sebuah rencana. Selalu kalikan.
+:::
+
+:::drill python Temukan langkah dengan tebakan yang salah
+Tulis `worst_guess(steps)`. `steps` adalah daftar `(name, guessed_rows, real_rows)`. Kembalikan nama langkah yang tebakan dan kenyataannya paling jauh berbeda, ke arah mana pun: ditebak 1 dan nyatanya 1000 sama buruknya dengan ditebak 1000 dan nyatanya 1. Hitung 0 sebagai 1, supaya Anda tidak pernah membagi dengan nol.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("worst_guess") ## Definisikan worst_guess(steps).
+worst_guess([("scan", 200000, 200000), ("join", 1, 300000)]) == "join" ## Ditebak 1, dapat 300.000.
+worst_guess([("scan", 1000, 1), ("join", 50, 100)]) == "scan" ## Terlalu tinggi juga salah: 1000 kali melawan 2 kali.
+worst_guess([("scan", 100000, 300000), ("filter", 1, 50)]) == "filter" ## Bandingkan berapa kali lipat, bukan berapa baris.
+worst_guess([("empty", 5, 0), ("scan", 10, 20)]) == "empty" ## Nol baris dihitung sebagai 1.
+@hint
+Untuk setiap langkah: `a, b = max(guess, 1), max(real, 1)`. Jaraknya `max(a, b) / min(a, b)`. Pakai itu sebagai `key` dari `max(steps, key=...)`.
+@solution
+def worst_guess(steps):
+    def times_off(step):
+        a, b = max(step[1], 1), max(step[2], 1)
+        return max(a, b) / min(a, b)
+    return max(steps, key=times_off)[0]
+:::
+
+### Buka kliniknya
+
+Sekarang di komputer Anda sendiri, dengan PostgreSQL sungguhan. Skrip `labs/tryit/slow_clinic.py` membuat tabelnya (200.000 pelanggan, 400.000 pesanan) dan menunjukkan satu pasien setiap kali. Anda boleh mencoba obat apa pun: sesudahnya semuanya di-rollback, jadi Anda tidak bisa merusak apa-apa.
+
+> 🛠 **Coba sendiri (40 menit, PostgreSQL).** Jalankan container yang sama seperti di Materi 13 (`docker start kopiku-pg`, atau baris `docker run` di sana), atur `DATABASE_URL`, lalu buka kliniknya:
+> ```bash
+> export DATABASE_URL=postgresql://postgres:dev@localhost:5432/postgres
+> python3 labs/tryit/slow_clinic.py                    # ruang tunggu
+> python3 labs/tryit/slow_clinic.py 1                  # pasien 1: query dan rencananya
+> python3 labs/tryit/slow_clinic.py 1 "ANALYZE"        # coba obat: SQL apa pun, atau SELECT yang ditulis ulang
+> ```
+> Untuk kelimanya: ajukan tiga pertanyaan, tulis **satu kalimat** ("ini lambat karena ..."), lalu coba obat Anda. Baru sesudah itu baca terus. `python3 labs/tryit/slow_clinic.py --clean` menghapus semuanya.
+>
+> **Seharusnya Anda melihat:** setelah setiap obat, rencana yang baru dan baris seperti `before 71.8 ms, after 0.0 ms. Same answer: yes`. Empat dari lima bisa menjadi setidaknya dua kali lebih cepat. `ANALYZE` tidak berpengaruh untuk pasien 1. Waktu Anda akan berbeda dari kami; jumlah barisnya tidak. Diukur dengan PostgreSQL 16.
+
+### Pasien 1: kotak pencarian
+
+```text
+Seq Scan on customers  (cost=0.00..4664.00 rows=1000 width=26) (actual time=0.415..93.429 rows=1 loops=1)
+  Filter: (lower(email) = 'user777@example.com'::text)
+  Rows Removed by Filter: 199999
+```
+
+Pertanyaan 3 menemukannya: 199.999 baris dibaca dengan sia-sia. **Ada** index pada `email`, tetapi query-nya meminta `lower(email)`. Di Materi 7 Anda memperbaikinya dengan membiarkan kolomnya polos. Di sini tidak bisa: pelanggan memang sering mengetik alamatnya dengan huruf besar. Jadi buat index untuk apa yang diminta query:
+
+```sql
+CREATE INDEX ON customers (lower(email));     -- 72 ms menjadi 0,05 ms
+```
+
+### Pasien 2: pagi setelah impor
+
+```text
+->  Nested Loop  (cost=0.84..12.88 rows=1 width=11) (actual time=0.041..401.626 rows=300000 loops=1)
+      ->  Index Scan using imported_batch_idx on imported i  (... rows=1 ...) (... rows=300000 loops=1)
+      ->  Index Scan using customers_pkey on customers c  (... rows=1 ...) (... rows=1 loops=300000)
+```
+
+:::ask Apa yang salah dengan pasien 2?
+@options
+tidak ada index pada kolom `batch`
+* database mengira 1 baris dan mendapat 300.000
+tabel pelanggan terlalu besar untuk di-join
+@why
+Pertanyaan 2 menemukannya. Untuk satu baris, mencari satu pelanggan adalah rencana terbaik. Untuk 300.000 baris artinya 300.000 perjalanan. Statistiknya berasal dari sebelum impor semalam. Index pada `batch` ada dan dipakai.
+:::
+
+Obatnya `ANALYZE imported`. Anda tidak menyuruh database melakukan apa; Anda memberinya angka yang benar, dan ia memilih hash join sendiri: 525 ms menjadi 212 ms. PostgreSQL melakukannya sendiri setelah beberapa waktu, tetapi laporan Anda mulai tepat setelah pemuatan. Jadi jadikan `ANALYZE` **baris terakhir dari setiap pemuatan besar**.
+
+### Pasien 3: ekspor
+
+```text
+Sort  (cost=65203.78..66203.78 rows=400000 width=73) (actual time=224.321..277.766 rows=400000 loops=1)
+  Sort Method: external merge  Disk: 35256kB
+```
+
+Kata `Disk` langsung mencolok. Pengurutannya tidak muat di memorinya (`work_mem`, bawaannya 4 MB), jadi PostgreSQL memakai disk. Semua buku berkata: beri memori lebih banyak. Cobalah:
+
+```sql
+SET LOCAL work_mem = '100MB';                 -- 262 ms menjadi 271 ms
+```
+
+Kata `Disk` hilang, di sana tertulis `quicksort Memory: 52914kB`, dan query-nya **tidak lebih cepat**. Komputer ini punya disk yang cepat, dan mengurutkan 400.000 baris tetap pekerjaan berat di memori. Di disk yang lambat, atau ketika lima puluh orang mengurutkan bersamaan, hasilnya bisa sangat berbeda.
+
+Itulah pelajaran terpenting dari klinik ini: **obat dari buku hanyalah sebuah ide. Ukurlah.** Lalu apa yang membantu? Index dengan urutan yang tepat (`total_idr DESC, order_id`) membuatnya 162 ms. Tetapi pertanyaan terbaik ditujukan kepada orang, bukan database: "Apakah Anda benar-benar membaca semua 400.000 baris?" Kalau jawabannya "hanya 100 teratas", `LIMIT 100` membuatnya 84 ms. Skripnya lalu berkata `Same answer: NO`, dan itu benar: itu pertanyaan yang lain, jadi tanyakan dulu sebelum mengubahnya.
+
+### Pasien 4: enam puluh kali baca penuh
+
+Yang ini sudah Anda temui di awal: `Seq Scan on orders ... loops=60`. Untuk setiap 60 pelanggan di halaman itu, subquery membaca semua 400.000 pesanan. Ada dua obat, dan ada baiknya mengenal keduanya:
+
+| Obat | Sebelum | Sesudah |
+|---|---|---|
+| `CREATE INDEX ON orders (customer_id)` | 1,270 ms | 0.2 ms |
+| Tulis ulang: `LEFT JOIN` dan `GROUP BY`, sekali baca untuk semua | 1,270 ms | 49 ms |
+
+Untuk halaman dengan 60 pelanggan, index menang. Untuk laporan tentang **semua** pelanggan, query yang ditulis ulang adalah yang tepat, karena Anda toh butuh setiap pesanan. Latih yang kedua:
+
+:::drill sql Sekali baca untuk semua
+Query ini menjalankan subquery-nya sekali per pelanggan. Tulis ulang dengan **satu** join dan `GROUP BY`, tanpa subquery. Hasilnya sama: `customer_id` dan `last_order` untuk **setiap** pelanggan, diurutkan menurut `customer_id`. Pelanggan tanpa pesanan menampilkan NULL.
+@data kopiku
+@names
+@ordered
+@starter
+SELECT c.customer_id,
+       (SELECT MAX(o.order_date) FROM orders o WHERE o.customer_id = c.customer_id) AS last_order
+FROM customers c
+ORDER BY c.customer_id;
+@check
+!/\(\s*select/ ## Tanpa subquery: baca pesanan hanya sekali.
+/left\s+(outer\s+)?join/ ## LEFT JOIN mempertahankan pelanggan yang belum pernah memesan.
+/group\s+by/ ## Satu baris per pelanggan: GROUP BY.
+@hint
+`FROM customers c LEFT JOIN orders o ON o.customer_id = c.customer_id GROUP BY c.customer_id`
+@solution
+SELECT c.customer_id, MAX(o.order_date) AS last_order
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.customer_id
+GROUP BY c.customer_id
+ORDER BY c.customer_id;
+:::
+
+### Pasien 5: halaman 15.001
+
+```text
+Limit  (cost=12455.67..12456.50 rows=20 width=12) (actual time=57.733..57.737 rows=20 loops=1)
+  ->  Index Scan using orders_pkey on orders  (... rows=400000 ...) (actual time=0.046..49.435 rows=300020 loops=1)
+```
+
+Ada index, dan index itu dipakai. Tetapi lihat `rows=300020`: `OFFSET 300000` tidak bisa melompat. Database berjalan melewati 300.000 baris, membuangnya, lalu memberi Anda 20. Halaman 1 cepat, halaman 15.001 lambat, dan setiap halaman sedikit lebih lambat dari sebelumnya.
+
+Obatnya: ingat **id terakhir** yang dilihat pembaca, dan mulai dari sana. Ini disebut **keyset pagination**. Sekarang 4 page dibaca, bukan 5.438, dan query-nya butuh 0,03 ms:
+
+```sql
+SELECT order_id, total_idr FROM orders WHERE order_id > 300000 ORDER BY order_id LIMIT 20;
+```
+
+Ada harganya: Anda bisa pergi ke halaman **berikutnya**, tetapi tidak lagi melompat ke halaman 15.001. Hampir tidak ada orang yang melakukannya. Bagi Anda sebagai data engineer ini penting setiap hari: banyak API (Modul 1.6) dan penyalinan besar bekerja persis seperti ini.
+
+:::drill sql Halaman berikutnya
+Pembaca melihat pesanan yang diurutkan menurut `order_id`, empat per halaman. Yang terakhir dilihatnya adalah pesanan `108`. Tampilkan empat berikutnya: `order_id` dan `status`, tanpa `OFFSET`.
+@data kopiku
+@names
+@ordered
+@starter
+-- tulis query Anda di bawah baris ini
+
+@check
+!/offset/ ## Jangan berjalan melewati baris lama: tanpa OFFSET.
+/order_id\s*>\s*108/ ## Mulai setelah id terakhir yang dilihat.
+/order\s+by/ ## Tanpa ORDER BY, "empat berikutnya" tidak punya arti.
+@hint
+`WHERE order_id > 108 ORDER BY order_id LIMIT 4`
+@solution
+SELECT order_id, status FROM orders WHERE order_id > 108 ORDER BY order_id LIMIT 4;
+:::
+
+### Kartu untuk dinding Anda
+
+| Anda melihat | Pikirkan | Coba dulu |
+|---|---|---|
+| `Rows Removed by Filter` sangat besar, sedikit baris kembali | tidak ada index yang cocok dengan syaratnya | kolom polos, atau index pada ekspresinya |
+| tebakan 1, nyatanya 300.000 | statistik lama | `ANALYZE` |
+| `Disk` pada sebuah sort | terlalu banyak yang diurutkan | lebih sedikit baris; lalu index; lalu memori, dan ukur |
+| waktu kecil, `loops` besar | query di dalam query | index untuk sedikit baris, join untuk banyak |
+| `Limit` di atas langkah dengan sangat banyak baris | `OFFSET` | mulai setelah id terakhir |
+
+:::ask Sebuah rencana berkata `Sort Method: external merge Disk: 35256kB`. Seorang rekan ingin menaikkan `work_mem` untuk seluruh server. Apa yang Anda lakukan?
+@options
+setuju, karena sort di disk selalu menjadi langkah yang lambat
+* mencobanya dulu untuk query ini saja, dan membandingkan waktunya
+menolak, karena pengaturan memori tidak boleh diubah
+@why
+`SET LOCAL work_mem` mengubahnya untuk satu transaksi saja, jadi Anda bisa mengukur tanpa risiko. Untuk seluruh server, memori itu dihitung per sort dan per koneksi: 100 MB kali 50 koneksi yang sibuk adalah 5 GB, dan server bisa kehabisan memori.
 :::
 
 ## @lab Lab: teka-teki window function dan latihan tuning PostgreSQL

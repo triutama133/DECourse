@@ -12,6 +12,7 @@ why: Setiap lowongan menyebut Snowflake, BigQuery, atau Redshift, dan setiap boo
 - Memperkirakan dan mengurangi biaya sebuah query pada harga berbasis pemindaian dan berbasis waktu
 - Memuat data secara bulk dengan file berukuran tepat, serta menjelaskan result caching, konkurensi, dan antrean
 - Membandingkan Snowflake, BigQuery, dan Redshift secara akurat, dan memilih antara warehouse dan lakehouse
+- Memilih antara view, materialized view, dan tabel kecil buatan sendiri, serta menyebutkan seberapa lama jawabannya boleh berumur
 
 ## @prereq
 Modul 1.4 (pemodelan dimensional) dan 2.1 (penyimpanan kolumnar dan Parquet) membantu (Modul 3.4 membahas penagihan cloud dan FinOps lebih lanjut nanti). Lab ini memakai Python murni dan tidak butuh akun cloud.
@@ -960,6 +961,8 @@ def pick_table(question_columns, rollups):
     return min(fits)[1] if fits else "fact_orders"
 :::
 
+**Atau biarkan warehouse merawat tabel kecil itu untuk Anda?** Itulah materialized view: Materi 15.
+
 **Dan file yang tetap di luar?** **External table** membuat warehouse membaca file Parquet di bucket Anda tanpa memuatnya. Itu bagus untuk log lama yang Anda buka dua kali setahun. Untuk dashboard yang dibuka setiap hari, muat datanya ke **native table**: warehouse jadi lebih mengenalnya dan membaca lebih sedikit.
 
 > 🛠 **Coba sendiri (15 menit, Python dengan DuckDB).** Buat `data/orders.csv` terlebih dahulu jika belum ada (`python3 labs/shared/shopgen.py --out data`). Muat baris `data/orders.csv` yang `total_idr`-nya hanya angka dan `order_ts`-nya lolos `TRY_CAST`, lalu buat tabel fakta yang lebih besar dengan mengulangnya 300 kali (`CROSS JOIN range(300)`), berisi `order_date`, `payment_method`, `status` (diubah ke huruf kecil dan di-trim: file-nya menulisnya dengan beberapa cara), dan `total_idr`. Bangun rollup pada grain `(order_date, payment_method, status)` dengan `count(*)` dan `sum(total_idr)`. Jawab pertanyaan dashboard "pendapatan per metode pembayaran, bukan cancelled, 10 sampai 16 Januari" dari kedua tabel, pastikan jawabannya identik, dan ukur setiap query lima kali.
@@ -1256,6 +1259,145 @@ Daftar bucket-nya harus kosong. Perintah ketiga menghapus izin yang bisa ditamba
 
 **Yang kini bisa Anda katakan di wawancara:** "Saya membangun lakehouse kecil di AWS dengan S3, Glue, dan Athena, men-deploy-nya dengan CloudFormation, bekerja dengan pengguna least privilege dan bukan root, serta memangkas byte yang dibaca 655 kali dengan Parquet dan partisi."
 
+## @part Jawaban yang disimpan
+
+## @lesson Materialized view: simpan jawabannya, dan ketahui umurnya
+Empat puluh orang membuka dashboard yang sama setiap pagi. Empat puluh kali warehouse menjumlahkan dua miliar baris yang sama dan menemukan angka yang sama. Mengapa tidak menghitungnya sekali dan menyimpan jawabannya? Itu mudah. Yang sulit datang satu menit kemudian, ketika penjualan baru masuk dan jawaban yang disimpan itu sudah **lama**.
+
+### Pertanyaan yang disimpan dan jawaban yang disimpan
+
+| | Yang disimpan | Membacanya | Apakah baru? |
+|---|---|---|---|
+| **View** | pertanyaannya (SQL-nya) | lambat: menghitung setiap kali | selalu |
+| **Materialized view** | pertanyaan **dan** jawabannya | cepat | hanya sejak **refresh** terakhir |
+| **Tabel Anda sendiri** | jawabannya | cepat | ketika pipeline Anda sudah berjalan |
+
+Lihat jawabannya menjadi lama. SQLite tidak punya materialized view, jadi sebuah tabel memainkan peran itu:
+
+:::sqlsteps Jawabannya menjadi lama
+@data kopiku
+@stage 1. Simpan pertanyaannya dan simpan jawabannya
+CREATE VIEW v_status AS SELECT status, COUNT(*) AS orders FROM orders GROUP BY status; CREATE TABLE saved_status AS SELECT * FROM v_status; SELECT * FROM saved_status ORDER BY status
+@say
+View hanya menyimpan SQL-nya. Tabel menyimpan baris-baris ini.
+@stage 2. Pesanan baru masuk. Tanya view-nya
+INSERT INTO orders VALUES (900, 1, '2026-01-31', 'paid', 'card', 0); SELECT * FROM v_status WHERE status = 'paid'
+@say
+View menghitung lagi, jadi ia tahu pesanan baru itu.
+@stage 3. Tanya jawaban yang disimpan
+SELECT * FROM saved_status WHERE status = 'paid'
+@say
+Kurang satu pesanan. Tidak ada yang rusak dan tidak ada error: jawabannya hanya berasal dari sebelumnya.
+@stage 4. Refresh: buang jawabannya dan hitung lagi
+DELETE FROM saved_status; INSERT INTO saved_status SELECT * FROM v_status; SELECT * FROM saved_status WHERE status = 'paid'
+@say
+Sekarang keduanya sama lagi, sampai pesanan berikutnya.
+:::
+
+:::talk Dua angka dalam satu rapat
+@teacher Manajer penjualan berkata: "Hari ini kita punya 701 juta." Manajer keuangan melihat dashboard dan berkata: "Bukan, 700." Keduanya melihat ke arah Anda.
+@ask Dashboard membaca materialized view yang di-refresh setiap jam. Apa yang Anda periksa lebih dulu?
+@choice Apakah SQL dashboard-nya salah | Mungkin, tetapi kemarin benar. Ada pemeriksaan yang jauh lebih cepat. Coba lagi.
+@choice * Kapan view itu terakhir di-refresh | Betul. Kalau refresh terakhir 40 menit lalu, kedua angka itu benar, masing-masing untuk saatnya sendiri. Tidak ada yang salah.
+@choice Apakah ada yang menghapus pendapatan satu juta | Jangan mulai dari dugaan terburuk. Coba lagi.
+@teacher Lebih baik: buat pertanyaan ini tidak perlu. Tulis "per pukul 09:00" di bawah setiap angka yang berasal dari jawaban yang disimpan. Satu baris kecil menghemat banyak rapat Anda.
+:::
+
+### Refresh: siapa yang harus menunggu?
+
+Di PostgreSQL, Anda yang menentukan kapan:
+
+```sql
+CREATE MATERIALIZED VIEW mv_daily AS
+SELECT day, shop, count(*) AS sales, sum(total_idr) AS revenue_idr FROM sales GROUP BY day, shop;
+
+REFRESH MATERIALIZED VIEW mv_daily;                  -- pembaca harus menunggu
+CREATE UNIQUE INDEX ON mv_daily (day, shop);
+REFRESH MATERIALIZED VIEW CONCURRENTLY mv_daily;     -- pembaca melihat jawaban lama sampai yang baru siap
+```
+
+Dua hal mengejutkan orang. PostgreSQL tidak pernah me-refresh sendiri: tanpa jadwal, jawabannya tetap lama selamanya. Dan sebuah refresh menghitung **semuanya** lagi, walaupun hanya satu baris yang baru.
+
+### Setiap warehouse punya aturan lain
+
+Namanya sama, janjinya tidak. Ini pertanyaan wawancara yang disukai:
+
+| | Siapa yang me-refresh | Bisakah Anda membaca jawaban lama? | Baik untuk diketahui |
+|---|---|---|---|
+| **PostgreSQL** | Anda | ya | query apa pun boleh; selalu perhitungan penuh |
+| **BigQuery** | BigQuery, biasanya 5 sampai 30 menit setelah perubahan | tidak, untuk jenis yang biasa (incremental): ia menambahkan baris terbaru saat Anda membaca | bahkan query ke tabel **besar** bisa memakai jawaban yang disimpan dengan sendirinya (*smart tuning*) |
+| **Snowflake** | Snowflake, di latar belakang, dan Anda membayar pekerjaan itu | tidak | hanya satu tabel, tanpa join; butuh Enterprise Edition |
+
+Untuk join, Snowflake punya **dynamic table**: Anda menulis query dan umur yang Anda terima (`TARGET_LAG = '1 hour'`), dan Snowflake menjaganya sesegar itu. (Aturan ini berasal dari dokumentasi pembuatnya pada Desember 2026, bukan kami ukur. Aturan bisa berubah: baca lagi halamannya sebelum memutuskan.)
+
+### Atau buat tabel kecilnya sendiri
+
+Materi 11 menunjukkan rollup, dan Modul 2.3 model incremental dari dbt. Keduanya juga jawaban yang disimpan, tetapi **Anda** yang menentukan apa yang dihitung ulang. Kalau hanya penjualan hari ini yang baru, ganti hanya hari ini:
+
+:::drill sql Refresh hanya satu hari
+Tabel `saved_daily` menyimpan satu baris per hari, tetapi baris `2026-01-10` salah (ada pesanan yang terlambat datang). Ganti **hanya hari itu**: hapus, lalu masukkan lagi, dihitung dari `orders`. Dua perintah. Harus aman dijalankan dua kali.
+@data kopiku
+@verify
+SELECT order_date, orders FROM saved_daily WHERE order_date BETWEEN '2026-01-09' AND '2026-01-15' ORDER BY order_date
+@starter
+CREATE TABLE IF NOT EXISTS saved_daily AS
+SELECT order_date, 0 AS orders FROM orders WHERE order_date = '2026-01-10' GROUP BY order_date
+UNION ALL
+SELECT order_date, COUNT(*) FROM orders WHERE order_date <> '2026-01-10' GROUP BY order_date;
+-- tulis dua perintah Anda di bawah baris ini
+
+@check
+/delete\s+from\s+saved_daily\s+where/ ## Hapus satu hari, bukan seluruh tabel: Anda butuh WHERE.
+/insert\s+into\s+saved_daily/ ## Lalu masukkan lagi hari itu.
+@hint
+`DELETE FROM saved_daily WHERE order_date = '2026-01-10';` lalu `INSERT INTO saved_daily SELECT order_date, COUNT(*) FROM orders WHERE ... GROUP BY order_date;`
+@solution
+CREATE TABLE IF NOT EXISTS saved_daily AS
+SELECT order_date, 0 AS orders FROM orders WHERE order_date = '2026-01-10' GROUP BY order_date
+UNION ALL
+SELECT order_date, COUNT(*) FROM orders WHERE order_date <> '2026-01-10' GROUP BY order_date;
+DELETE FROM saved_daily WHERE order_date = '2026-01-10';
+INSERT INTO saved_daily SELECT order_date, COUNT(*) FROM orders WHERE order_date = '2026-01-10' GROUP BY order_date;
+:::
+
+### Apakah sepadan?
+
+Jawaban yang disimpan tidak gratis. Setiap refresh berbiaya kira-kira sama dengan sekali mengajukan pertanyaan besar itu. Ia menguntungkan ketika orang membaca **lebih sering** daripada Anda me-refresh:
+
+:::drill python Simpan jawabannya, atau tanya lagi?
+Tulis `cheaper(reads, refreshes, big, small)` untuk satu hari. Tanpa jawaban yang disimpan, setiap pembacaan berbiaya `big`. Dengan jawaban yang disimpan, setiap refresh berbiaya `big` dan setiap pembacaan berbiaya `small`. Kembalikan `"save"` kalau menyimpan lebih murah, selain itu `"ask"` (juga kalau biayanya sama: lebih sedikit yang harus dirawat).
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("cheaper") ## Definisikan cheaper(reads, refreshes, big, small).
+cheaper(400, 1, 8000, 10) == "save" ## 400 pembaca, satu refresh per malam.
+cheaper(5, 24, 8000, 10) == "ask" ## Di-refresh setiap jam untuk lima pembaca: 24 pertanyaan besar, bukan 5.
+cheaper(1, 1, 8000, 0) == "ask" ## Biayanya sama: tetap sederhana.
+@hint
+Bandingkan `refreshes * big + reads * small` dengan `reads * big`.
+@solution
+def cheaper(reads, refreshes, big, small):
+    return "save" if refreshes * big + reads * small < reads * big else "ask"
+:::
+
+> 🛠 **Coba sendiri (15 menit, PostgreSQL).** Pakai container PostgreSQL dari Modul 1.3 (`docker start kopiku-pg`, atau baris `docker run` di Materi 13-nya). Skripnya membuat dua juta penjualan, sebuah view dan sebuah materialized view, lalu memainkan seluruh materi ini. **Sebelum menjalankannya**, buka file-nya dan tulis: berapa kali lebih cepat jawaban yang disimpan, dan berapa lama pembaca harus menunggu di bagian 4?
+> ```bash
+> export DATABASE_URL=postgresql://postgres:dev@localhost:5432/postgres
+> python3 labs/tryit/saved_answers.py
+> ```
+>
+> **Seharusnya Anda melihat:** view dan materialized view sama-sama berkata `700,010,000`, dalam sekitar `47` ms dan kurang dari `0.5` ms. Setelah satu penjualan baru, view berkata `701,010,000` dan materialized view tetap `700,010,000`. Refresh biasa membuat pembaca menunggu: `1.0 s`, karena skripnya menahan refresh itu selama satu detik. `CONCURRENTLY` mula-mula berkata `cannot refresh materialized view`, karena unique index-nya belum ada; dengan index itu, pembaca menunggu `0.0 s`. Mengganti satu hari saja butuh sekitar `0.07` detik, melawan `0.14` detik untuk semuanya. Selisih itu membesar bersama tabelnya: dengan data sepuluh tahun, satu hari tetap satu hari. Diukur dengan PostgreSQL 16.
+
+:::ask Sebuah materialized view di PostgreSQL menampilkan angka kemarin. Tidak ada job yang gagal. Apa alasan yang paling mungkin?
+@options
+tabel dasarnya terkunci sepanjang malam
+* tidak ada yang menjadwalkan `REFRESH`
+view itu butuh index baru pada hari
+@why
+PostgreSQL tidak me-refresh sendiri. Job yang tidak ada tidak bisa gagal, jadi tidak ada yang mendapat alarm. Letakkan refresh di orkestrator Anda setelah pemuatan, dan uji umur jawabannya (freshness, Modul 2.5).
+:::
+
 ## @lab Lab: bagaimana warehouse menghemat pekerjaan
 Modelkan mekanisme modul ini dalam Python murni: micro-partition dengan zone map, pruning dan pemindaian, ukuran kualitas clustering, biaya query, gaya distribusi dan perpindahan data join, perencanaan bulk load, result cache, dan antrean query konkuren. Tesnya (42) memeriksa setiap aturan, dan memungkinkan Anda mereproduksi pengukuran kunci: query yang sama memindai 100 dari 100 partisi pada data acak dan sekitar 3 dari 100 pada data ter-cluster.
 
@@ -1412,6 +1554,14 @@ Di warehouse, biaya adalah jumlah data yang disentuh sebuah query. Tata letak, p
 - [ ] Trigger tumbling window, karena trigger jadwal tidak bisa menjangkau server privat
 
 > Integration runtime Azure menjangkau endpoint publik. Self-hosted integration runtime berjalan di dalam jaringan privat dan terhubung keluar ke Data Factory, sehingga database tidak perlu dibuka ke luar.
+
+### Dashboard di atas materialized view PostgreSQL terhenti beberapa detik setiap jam, saat view-nya di-refresh. Apa yang memperbaikinya?
+- [ ] Refresh setiap menit, supaya setiap refresh lebih sedikit kerjanya
+- [x] Unique index pada view itu, lalu `REFRESH ... CONCURRENTLY`
+- [ ] Mengubahnya menjadi view biasa, karena view biasa tidak pernah di-refresh
+- [ ] Index pada tabel dasar yang besar
+
+> Refresh biasa mengunci para pembaca di luar. `CONCURRENTLY` membiarkan mereka membaca jawaban lama sampai yang baru siap, dan membutuhkan unique index. Refresh lebih sering tidak membantu, karena setiap refresh menghitung semuanya lagi. View biasa akan menghitung pertanyaan besar itu di setiap klik.
 
 ## @resources
 - [Dokumentasi Snowflake: micro-partition dan data clustering](https://docs.snowflake.com/en/user-guide/tables-clustering-micropartitions)

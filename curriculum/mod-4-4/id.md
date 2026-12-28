@@ -12,6 +12,7 @@ why: Banyak tutorial di internet hanya mengajarkan pembuatan DAG dengan tiga per
 - Mengubah file yang belum tiba menjadi percobaan retry otomatis dan kiriman data yang rusak menjadi penolakan yang tidak memodifikasi kondisi data di warehouse
 - Menguji DAG secara lokal tanpa scheduler aktif menggunakan fungsi `dag.test()`, serta membaca status task dan riwayat percobaan (attempt)
 - Memimpin wawancara system design 45 menit: bertanya, menghitung, menggambar, merusak rancangan sendiri, dan menyebut harga setiap pilihan
+- Membuat Airflow menghasilkan satu task per file saat DAG berjalan, serta menangani tanpa file, terlalu banyak file, dan satu file rusak
 
 ## @prereq
 Modul 0.1 (virtual environment), 1.2 (idempotensi, retry), 1.6 (ingesti, checkpoint), 2.1 (DuckDB), dan 2.4 (konsep orkestrasi; labnya memakai Dagster, di sini Anda mempelajari Airflow). Anda memerlukan Python 3.10 hingga 3.13, ruang disk kosong sekitar 1 GB (instalasi Airflow sendiri membutuhkan sekitar 450 MB), dan beberapa menit untuk mengunduh paket dependensi. Jika Python sistem Anda lebih baru (misalnya Python 3.14), biarkan `uv` mengambil Python 3.12 terpisah tanpa menyentuh Python sistem: dengan venv mana pun aktif jalankan `pip install uv`, lalu `uv venv --python 3.12 .venv-airflow`, `source .venv-airflow/bin/activate`, dan `uv pip install -r labs/mod-4-4/requirements.txt --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.1.8/constraints-3.12.txt`. Diukur di mesin yang hanya punya Python 3.14: Python 3.12 siap dalam 4 detik, Airflow 3.1.8 terpasang dalam 10 detik, dan DAG referensi lulus ke-43 pemeriksaan.
@@ -486,6 +487,123 @@ kita hitung barisnya tiap bulan dan hapus kelebihannya
 Pengulangan itu biasa: ponsel mengirim lagi, sebuah task diulang. Rancangan yang membuat pengulangan tidak berbahaya (idempotent) lebih berharga daripada janji bahwa itu tidak pernah terjadi.
 :::
 
+## @lesson Sebanyak file yang ada: dynamic task di Airflow
+DAG Anda punya lima task, hari ini dan setiap hari. Kiriman sungguhan tidak sesopan itu: hari Senin tiga toko mengirim file, hari Selasa lima, hari Minggu tidak ada. Berapa task yang harus dimiliki DAG? Airflow bisa memutuskannya **saat berjalan**. Ini disebut **dynamic task mapping**, dan pewawancara untuk pekerjaan Airflow suka menanyakannya.
+
+:::talk File ke-37 dari 40
+@teacher Satu task, `load_all`, melewati 40 file dalam sebuah loop. Setiap file butuh satu menit. File ke-37 rusak, jadi task gagal setelah 36 menit. Toko mengirim file 37 yang baru, dan Anda menekan retry.
+@ask Apa yang terjadi?
+@choice Airflow melanjutkan dari file 37 | Airflow hanya tahu satu task, dan task itu gagal. Ia tidak tahu soal file. Coba lagi.
+@choice * Semua 40 file dimuat lagi, dari yang pertama | Betul: 36 menit yang baik hilang. Dan di halaman web Anda hanya melihat satu kotak merah, bukan file mana yang rusak.
+@choice Hanya file yang rusak yang dilewati | Tidak ada yang menyuruh task melewati apa pun, dan lubang diam-diam lebih buruk. Coba lagi.
+@teacher Kita ingin satu kotak per file: 39 hijau, satu merah, dan retry hanya untuk yang merah.
+:::
+
+### expand: satu task untuk setiap benda dalam daftar
+
+```python
+from airflow.sdk import task
+
+@task
+def list_files(ds=None):
+    return sorted(str(p) for p in (INBOX / ds).glob("*.json"))   # path, bukan data
+
+@task(max_active_tis_per_dagrun=4)                               # maksimal 4 sekaligus
+def load_file(path):
+    return len(json.loads(Path(path).read_text(encoding="utf-8")))
+
+@task(trigger_rule="none_failed")
+def report(counts):
+    print("rows loaded:", sum(counts or []))
+
+report(load_file.expand(path=list_files()))
+```
+
+Baca baris terakhir pelan-pelan. `load_file(path=...)` akan membuat **satu** task. `load_file.expand(path=...)` membuat satu task **untuk setiap item** dalam daftar, dan `report` menerima semua jawabannya bersama-sama. Dalam Python biasa Anda sudah mengenal ide ini:
+
+:::trace Apa yang dilakukan expand, dalam Python biasa
+@code
+files = ["shop_1", "shop_2", "shop_3"]
+counts = []
+for path in files:
+    rows = len(path)
+    counts.append(rows)
+print(len(counts), sum(counts))
+@notes
+1 | `list_files` mencari tahu berapa jumlahnya. Tadi pagi belum ada yang tahu.
+3 | Di Airflow setiap putaran adalah task sendiri, dengan log, retry, dan warnanya sendiri.
+4 | Di sini kita hanya menghitung huruf. Task sungguhan akan memuat file-nya.
+6 | `report` mulai ketika semuanya selesai.
+:::
+
+Salinannya bernomor: `load_file [0]`, `load_file [1]`, dan seterusnya. Di halaman web Anda membuka yang merah, membaca log-nya, dan menekan clear untuk **yang itu saja**.
+
+**Mengapa bukan loop `for` biasa di atas file DAG?** Karena loop itu berjalan setiap kali Airflow membaca file-nya, bukan ketika run dimulai. Ia akan melihat inbox berulang-ulang, dan yang dilihatnya adalah inbox **sekarang**, bukan hari `ds`. Loop di sana baik untuk hal yang tidak berubah sendiri, misalnya tiga negara yang tetap.
+
+### Nilai yang sama untuk semua: partial
+
+```python
+from airflow.sdk import task
+
+@task
+def load_file(table, path):
+    print("loading", path, "into", table)
+
+load_file.partial(table="orders").expand(path=list_files())      # table: sama untuk semua; path: masing-masing satu
+```
+
+:::ask Anda menulis `copy.expand(shop=["A", "B", "C"], day=["Mon", "Tue"])`. Berapa task yang dibuat Airflow?
+@options
+3, satu untuk setiap toko di daftar
+5, satu untuk setiap nilai di keduanya
+* 6, setiap toko dengan setiap hari
+@why
+Dua daftar dalam satu `expand` dikombinasikan: setiap toko dengan setiap hari, 3 kali 2. Itu berguna, dan berbahaya: 200 toko dan 365 hari adalah 73.000 task. Kalau pasangannya sudah pasti, berikan satu daftar dictionary ke `expand_kwargs`.
+:::
+
+### Empat hal yang bisa salah
+
+1. **Tidak ada file sama sekali.** Daftar kosong membuat nol task. Airflow menandai `load_file` sebagai `skipped`, dan biasanya semua sesudahnya ikut dilewati. `trigger_rule="none_failed"` membuat `report` tetap berjalan. Lalu putuskan bersama orang: apakah hari tanpa file itu wajar, atau harus ada yang dihubungi?
+2. **Terlalu banyak file.** Satu `expand` boleh membuat paling banyak 1.024 salinan (pengaturan `max_map_length`). Dan setiap task ada biayanya: dalam tes kami sekitar 1,5 detik per task, hanya untuk memulai dan menyimpan. Untuk 5.000 file kecil, beri setiap task satu **batch** berisi 100.
+3. **Terlalu banyak sekaligus.** 300 task membuka 300 koneksi, dan sumbernya tumbang. `max_active_tis_per_dagrun=4` berkata: paling banyak 4 dari ini pada saat yang sama.
+4. **Semua menulis ke satu tempat.** DuckDB hanya mengizinkan satu program menulis pada satu waktu, jadi task paralel yang menulis ke file DuckDB yang sama akan gagal. Biarkan setiap task menulis file **miliknya** atau bagiannya sendiri, dan satu task sesudahnya menggabungkan. Maka retry hanya mengganti bagiannya sendiri.
+
+:::drill python Batch untuk para task
+Tulis `batches(files, size)`: potong daftar menjadi potongan berisi paling banyak `size` file, dengan urutan yang sama. Setiap potongan menjadi satu task dengan `load_batch.expand(paths=batches(files, 100))`. Tanpa file berarti tanpa potongan.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("batches") ## Definisikan batches(files, size).
+batches(["a", "b", "c", "d", "e"], 2) == [["a", "b"], ["c", "d"], ["e"]] ## Potongan terakhir boleh lebih kecil.
+batches([], 100) == [] ## Tanpa file, tanpa task.
+batches(["a", "b"], 100) == [["a", "b"]] ## File lebih sedikit dari satu batch.
+len(batches(list(range(5000)), 100)) == 50 ## 5.000 file menjadi 50 task, jauh di bawah 1.024.
+@hint
+`range(0, len(files), size)` memberi awal setiap potongan; `files[start:start + size]` adalah potongannya.
+@solution
+def batches(files, size):
+    return [files[start:start + size] for start in range(0, len(files), size)]
+:::
+
+> 🛠 **Coba sendiri (20 menit, Airflow).** Anda sudah punya Airflow dari modul ini. Buka `labs/tryit/many_files_dag.py` (itu DAG di atas) dan `labs/tryit/many_files.py`, yang menjalankannya untuk empat hari: 3 file, 5 file, tanpa file, dan 4 file dengan `shop_2` rusak. **Sebelum menjalankannya**, tulis untuk setiap hari: berapa task `load_file`, warnanya apa, dan apakah `report` berjalan?
+> ```bash
+> source ~/airflow-lab/venv/bin/activate
+> python3 labs/tryit/many_files.py
+> ```
+> Lalu ubah DAG-nya dua kali. Hapus `trigger_rule="none_failed"` dan lihat 3 Maret. Kembalikan, beri `report` aturan `"all_done"`, dan lihat 4 Maret.
+>
+> **Seharusnya Anda melihat:** setelah sekitar setengah menit, `[0] success, [1] success, [2] success` untuk 1 Maret dan lima untuk 2 Maret. Pada 3 Maret `load_file` adalah `skipped`, `report` `success`, dan run-nya sukses. Pada 4 Maret hanya `[1] failed` (hitungannya mulai dari 0), tiga lainnya `success`, dan `report` `upstream_failed`. Tanpa aturan itu, `report` menjadi `skipped` pada 3 Maret. Dengan `all_done`, `report` berjalan pada 4 Maret dan **seluruh run hijau, padahal ada file yang hilang**. Itu jebakan: pakai `all_done` hanya kalau `report` sendiri menghitung apa yang kurang dan memunculkan error. Skrip ini menjalankan task satu per satu; Airflow sungguhan menjalankan sampai empat bersamaan. Diukur dengan Airflow 3.1.8.
+
+:::ask Satu dari 40 mapped task gagal, karena toko mengirim file rusak. Toko sudah mengirim yang baru. Apa yang Anda lakukan?
+@options
+menjalankan ulang seluruh run hari itu
+* menekan clear untuk satu salinan task itu
+memuat file itu dengan tangan dari laptop
+@why
+39 lainnya hijau dan tetap hijau. Setelah clear, satu salinan itu berjalan lagi, lalu `report`, yang menunggunya. Pemuatan dengan tangan tidak meninggalkan jejak di Airflow, dan lain kali tidak ada yang tahu bagaimana caranya.
+:::
+
 ## @lab Lab: lima langkah membangun pipeline produksi harian di Airflow
 Bangun file `jobs_pipeline.py` dan `profile.json` di direktori ruang kerja Anda secara bertahap, dan jalankan modul pemeriksa setelah menyelesaikan setiap langkah. Pemeriksa akan mengeksekusi DAG Anda pada ketujuh file pengiriman serta file yang sengaja dirusak, lalu membandingkan isi database warehouse Anda dengan hasil perhitungan independen.
 
@@ -620,6 +738,14 @@ Di dalam sistem orkestrasi data, operasi retry, rerun manual, dan backfill adala
 - [ ] Menghitung biaya sebuah cluster besar, supaya anggarannya jelas bagi semuanya
 
 > Kesegaran dan ketepatan menentukan pilihan antara job malam dan stream, dan antara murah dan mahal. Alat yang dipilih sebelum kebutuhannya diketahui hanyalah tebakan.
+
+### Sebuah mapped task memuat satu file per toko. File satu toko rusak. Task sesudahnya memakai `trigger_rule="all_done"`. Apa yang Anda lihat keesokan paginya?
+- [ ] Run merah: satu salinan yang gagal selalu membuat seluruh run gagal
+- [x] Run hijau padahal satu toko hilang, kecuali task itu memeriksanya
+- [ ] Tidak ada run sama sekali, karena Airflow menghentikan DAG dengan file rusak sebelum mulai
+- [ ] Run yang menunggu file itu
+
+> Task terakhir menentukan warna run. Dengan `all_done` ia berjalan dalam semua keadaan, dan ketika ia sukses, run-nya hijau. Jadi ia harus menghitung sendiri toko yang hilang dan memunculkan error.
 
 ## @resources
 - [Airflow: DAGs](https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/dags.html)

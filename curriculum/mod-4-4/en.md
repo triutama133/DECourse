@@ -12,6 +12,7 @@ why: Tutorials show a DAG with three print statements. A job gives you a pipelin
 - Turn a missing file into a retry and a broken delivery into a refused run that changes nothing
 - Test a DAG without a scheduler using `dag.test()`, and read task states and attempts
 - Lead a 45-minute system design interview: ask, count, draw, break your own design, and say the price of each choice
+- Let Airflow make one task per file while the DAG runs, and handle no files, too many files and one broken file
 
 ## @prereq
 Modules 0.1 (virtual environment), 1.2 (idempotency, retries), 1.6 (ingestion, checkpoints), 2.1 (DuckDB) and 2.4 (orchestration concepts; its lab used Dagster, here you meet Airflow). You need Python 3.10 to 3.13, about 1 GB of free disk space (Airflow alone is about 450 MB) and a few minutes for the install. If your system Python is newer (Python 3.14, for example), let `uv` fetch a separate Python 3.12 without touching the system one: with any venv active run `pip install uv`, then `uv venv --python 3.12 .venv-airflow`, `source .venv-airflow/bin/activate` and `uv pip install -r labs/mod-4-4/requirements.txt --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.1.8/constraints-3.12.txt`. Measured on a machine with only Python 3.14: Python 3.12 was ready in 4 seconds, Airflow 3.1.8 installed in 10, and the reference DAG passed all 43 checks.
@@ -486,6 +487,123 @@ we count the rows every month and delete the extra
 Repeats are normal: a phone sends again, a task is retried. A design where a repeat is harmless (idempotent) is worth more than a promise that it never happens.
 :::
 
+## @lesson As many tasks as there are files: dynamic tasks in Airflow
+Your DAG has five tasks, today and every day. Real deliveries are not so polite: on Monday three shops send a file, on Tuesday five, on Sunday none. How many tasks should the DAG have? Airflow can decide that **while it runs**. This is called **dynamic task mapping**, and interviewers for Airflow jobs like to ask about it.
+
+:::talk File 37 of 40
+@teacher One task, `load_all`, goes through 40 files in a loop. Each file takes one minute. File 37 is broken, so the task fails after 36 minutes. The shop sends a new file 37, and you press retry.
+@ask What happens?
+@choice Airflow continues with file 37 | Airflow knows only one task, and that task failed. It does not know about files. Try again.
+@choice * All 40 files are loaded again, from the first one | Yes: 36 good minutes are lost. And in the web page you saw only one red box, not which file was broken.
+@choice Only the broken file is skipped | Nobody told the task to skip anything, and a silent hole would be worse. Try again.
+@teacher We want one box per file: 39 green, one red, and a retry only for the red one.
+:::
+
+### expand: one task for each thing in a list
+
+```python
+from airflow.sdk import task
+
+@task
+def list_files(ds=None):
+    return sorted(str(p) for p in (INBOX / ds).glob("*.json"))   # paths, not the data
+
+@task(max_active_tis_per_dagrun=4)                               # at most 4 at once
+def load_file(path):
+    return len(json.loads(Path(path).read_text(encoding="utf-8")))
+
+@task(trigger_rule="none_failed")
+def report(counts):
+    print("rows loaded:", sum(counts or []))
+
+report(load_file.expand(path=list_files()))
+```
+
+Read the last line slowly. `load_file(path=...)` would make **one** task. `load_file.expand(path=...)` makes one task **for each item** of the list, and `report` gets all their answers together. In plain Python you already know this idea:
+
+:::trace What expand does, in plain Python
+@code
+files = ["shop_1", "shop_2", "shop_3"]
+counts = []
+for path in files:
+    rows = len(path)
+    counts.append(rows)
+print(len(counts), sum(counts))
+@notes
+1 | `list_files` finds out how many there are. Nobody knew it this morning.
+3 | In Airflow each round is a task of its own, with its own log, its own retry and its own colour.
+4 | Here we only count letters. A real task would load the file.
+6 | `report` starts when all of them are finished.
+:::
+
+The copies have numbers: `load_file [0]`, `load_file [1]` and so on. In the web page you open the red one, read its log, and clear **only that one**.
+
+**Why not a normal `for` loop at the top of the DAG file?** Because that loop runs every time Airflow reads the file, not when the run starts. It would look into the inbox again and again, and it sees the inbox of **now**, not of the day `ds`. A loop there is fine for things that never change by themselves, such as three fixed countries.
+
+### A value that is the same for all: partial
+
+```python
+from airflow.sdk import task
+
+@task
+def load_file(table, path):
+    print("loading", path, "into", table)
+
+load_file.partial(table="orders").expand(path=list_files())      # table: the same for all; path: one each
+```
+
+:::ask You write `copy.expand(shop=["A", "B", "C"], day=["Mon", "Tue"])`. How many tasks does Airflow make?
+@options
+3, one for each shop in the list
+5, one for each value in both
+* 6, each shop with each day
+@why
+Two lists in one `expand` are combined: every shop with every day, 3 times 2. That is useful, and dangerous: 200 shops and 365 days are 73,000 tasks. When the pairs belong together, give one list of dictionaries to `expand_kwargs` instead.
+:::
+
+### Four things that go wrong
+
+1. **No files at all.** An empty list makes zero tasks. Airflow marks `load_file` as `skipped`, and normally everything after it is skipped too. `trigger_rule="none_failed"` lets `report` run anyway. Then decide with a person: is a day without files normal, or should somebody be called?
+2. **Too many files.** One `expand` may make at most 1,024 copies (the setting `max_map_length`). And every task has a cost: in our test about 1.5 seconds each, only for starting and saving. For 5,000 small files, give each task a **batch** of 100.
+3. **Too many at once.** 300 tasks open 300 connections, and the source falls over. `max_active_tis_per_dagrun=4` says: at most 4 of these at the same time.
+4. **All write into one place.** DuckDB lets only one program write at a time, so parallel tasks that write to the same DuckDB file fail. Let each task write **its own** file or its own slice, and let one task after them put it together. Then a retry replaces only its own part.
+
+:::drill python Batches for the tasks
+Write `batches(files, size)`: cut the list into pieces of at most `size` files, in the same order. Each piece becomes one task with `load_batch.expand(paths=batches(files, 100))`. No files means no pieces.
+@starter
+# write your function below this line
+
+@check
+defines("batches") ## Define batches(files, size).
+batches(["a", "b", "c", "d", "e"], 2) == [["a", "b"], ["c", "d"], ["e"]] ## The last piece may be smaller.
+batches([], 100) == [] ## No files, no tasks.
+batches(["a", "b"], 100) == [["a", "b"]] ## Fewer files than one batch.
+len(batches(list(range(5000)), 100)) == 50 ## 5,000 files become 50 tasks, far below 1,024.
+@hint
+`range(0, len(files), size)` gives the start of each piece; `files[start:start + size]` is the piece.
+@solution
+def batches(files, size):
+    return [files[start:start + size] for start in range(0, len(files), size)]
+:::
+
+> 🛠 **Try it (20 min, Airflow).** You have Airflow from this module. Open `labs/tryit/many_files_dag.py` (it is the DAG above) and `labs/tryit/many_files.py`, which runs it for four days: 3 files, 5 files, no files, and 4 files of which `shop_2` is broken. **Before you run it**, write down for each day: how many `load_file` tasks, which colour, and does `report` run?
+> ```bash
+> source ~/airflow-lab/venv/bin/activate
+> python3 labs/tryit/many_files.py
+> ```
+> Then change the DAG twice. Remove `trigger_rule="none_failed"` and look at 3 March. Put it back, give `report` the rule `"all_done"`, and look at 4 March.
+>
+> **You should see:** after about half a minute, `[0] success, [1] success, [2] success` for 1 March and five of them for 2 March. On 3 March `load_file` is `skipped`, `report` is `success`, and the run is a success. On 4 March only `[1] failed` (the counting starts at 0), the other three are `success`, and `report` is `upstream_failed`. Without the rule, `report` is `skipped` on 3 March. With `all_done`, `report` runs on 4 March and **the whole run is green, although a file is missing**. That is a trap: use `all_done` only when `report` itself counts what is missing and raises an error. This script runs the tasks one after the other; the real Airflow runs up to four together. Measured with Airflow 3.1.8.
+
+:::ask One of 40 mapped tasks failed, because the shop sent a broken file. The shop has sent a new one. What do you do?
+@options
+start the whole run of that day again
+* clear only that one copy of the task
+load the file by hand from your laptop
+@why
+The other 39 are green and stay green. After the clear, the one copy runs again, and then `report`, which was waiting for it. A load by hand leaves no trace in Airflow, and next time nobody knows how it was done.
+:::
+
 ## @lab Lab: five steps to a pipeline Airflow can run every night
 Build `jobs_pipeline.py` and `profile.json` in your own workspace, one step at a time, with the checker after each step. The checker runs your DAG on the seven deliveries and on broken ones, and compares the warehouse with answers it computes independently.
 
@@ -620,6 +738,14 @@ In an orchestrator, retries, reruns and backfills are normal, not exceptional. D
 - [ ] Calculate the cost of a large cluster, so that the budget is clear for everybody
 
 > Freshness and exactness decide between a nightly job and a stream, and between cheap and expensive. A tool chosen before the need is known is a guess.
+
+### A mapped task loads one file per shop. One shop's file is broken. The task after it has `trigger_rule="all_done"`. What do you see the next morning?
+- [ ] A red run: one failed copy always makes the whole run fail
+- [x] A green run although one shop is missing, unless that task checks it
+- [ ] No run at all, because Airflow stops a DAG with a broken file before it starts
+- [ ] A run that waits for the file
+
+> The last task decides the colour of the run. With `all_done` it runs in every case, and when it succeeds the run is green. So it must count the missing shops itself and raise an error.
 
 ## @resources
 - [Airflow: DAGs](https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/dags.html)

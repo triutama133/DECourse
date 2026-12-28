@@ -11,6 +11,7 @@ why: In tutorials, a pipeline is finished when data lands in a table. In product
 - Write a data contract with schema, constraints, ownership and SLAs, and enforce it with a validation gate and quarantine
 - Detect freshness, volume, schema and distribution problems with robust statistics, and avoid alert fatigue
 - Run a data incident: detect, triage, communicate, fix, and learn, with clear ownership and service levels
+- Find the right table with a data catalog, and check automatically that every table has a description and an owner
 
 ## @prereq
 Modules 0.2 (the five ways data goes wrong), 1.2 (validation and quarantine) and 2.3 (dbt tests). `pip install -r labs/mod-2-5/requirements.txt` installs PyYAML and pytest.
@@ -299,7 +300,7 @@ def volume_ok(today, history, tolerance):
   "outputs": [ { "namespace": "warehouse", "name": "fct_order_items" } ] }
 ```
 
-(Simplified; real events carry more facets, such as schema and row counts.) A **data catalog** adds ownership, descriptions and search on top.
+(Simplified; real events carry more facets, such as schema and row counts.) A **data catalog** adds ownership, descriptions and search on top (you build one in Lesson 13).
 
 **Tools.** You rarely build all this by hand. *Great Expectations* and *Soda* define expectations (checks) as code or YAML and run them in a pipeline; *dbt tests* cover the transformation layer; *pandera* validates DataFrames; *Elementary* and commercial *observability platforms* add anomaly detection and lineage. The concepts are identical to what you build in the lab. A sensible path: dbt tests plus a handful of ingestion checks first, anomaly monitoring on your most important tables next, and a platform when manual upkeep stops scaling.
 
@@ -566,6 +567,145 @@ ask for a bigger budget before starting
 Most wrong numbers are definition mismatches, not code errors. Writing down the definition, grain and period with the requester, as a short contract, avoids building the right thing for the wrong question.
 :::
 
+## @part Finding data
+
+## @lesson The data catalog: which table is the right one?
+In this course you always know where the data is. At work, the first days are different: 4,000 tables, and nobody has time. A **data catalog** is the place where you can look up what a table means, who takes care of it, and whether you may use it. In this lesson you build a small one, because then you understand all the big ones.
+
+:::talk Four tables with revenue
+@teacher Your first week. Your manager wants the revenue of January. You search the warehouse for "revenue" and find `revenue`, `revenue_new`, `revenue_final_v2` and `mart_daily_revenue`. All four have rows. They give four different numbers.
+@ask What helps you most to choose?
+@choice The name: `final_v2` must be the last one | Everybody who has ever made a `final_v2` smiles now. A name is not a promise. Try again.
+@choice The size: the table with the most rows is the most complete | It may also be the one with duplicates. Try again.
+@choice * A description, a named owner, and which dashboards read it | Yes. The one that the finance dashboard reads, with a team that answers questions about it, is the one to use. The others are perhaps somebody's test.
+@teacher Without a catalog you ask five colleagues, and next month the next new person asks the same five.
+:::
+
+### Five questions a catalog must answer
+
+| Question | Example | Who knows it |
+|---|---|---|
+| What is one row? | "One row per day, cancelled orders included" | a person |
+| Who takes care of it? | `team-data` | a person |
+| May I use it? | `email` is personal data: ask first | a person, with help from a machine |
+| Is it alive? | 56 rows, loaded today at 02:10 | a machine |
+| Where does it come from? | built from `orders` (lineage, Lesson 6) | a machine |
+
+Look at the last column. A machine can fill **half** of the catalog, every night, without anybody typing. The other half only people know. A company that buys a tool and forgets this has an expensive list of empty descriptions.
+
+### The machine's half: the database describes itself
+
+Every database has tables **about** its tables. In PostgreSQL and the warehouses they are called `information_schema.tables` and `information_schema.columns`; SQLite has `sqlite_master` and `pragma_table_info`. The program that reads them every night is called a **crawler**. It is only a query:
+
+:::sqlsteps A crawler in two queries
+@data kopiku
+@stage 1. Which tables are there?
+SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name
+@say
+The database answers a question about itself. No documentation was needed.
+@stage 2. Which columns does each table have?
+SELECT m.name AS table_name, p.name AS column_name, p.type FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name = 'customers'
+@say
+Without the last condition you get every column of every table: the technical half of a catalog.
+:::
+
+:::drill sql In which tables is this column?
+A colleague wants to change `order_id`. Which tables have a column with that name? Show `table_name`, sorted by name. Ask the database, do not type the names yourself.
+@data kopiku
+@names
+@ordered
+@starter
+SELECT m.name AS table_name
+FROM sqlite_master m
+JOIN pragma_table_info(m.name) p
+WHERE m.type = 'table'
+@check
+/sqlite_master/ ## Ask sqlite_master which tables exist.
+/p\.name|column_name/ ## Compare the name of the column (p.name).
+@hint
+Add `AND p.name = 'order_id'` and an `ORDER BY`.
+@solution
+SELECT m.name AS table_name
+FROM sqlite_master m
+JOIN pragma_table_info(m.name) p
+WHERE m.type = 'table' AND p.name = 'order_id'
+ORDER BY m.name;
+:::
+
+### The people's half: next to the code
+
+A description in a separate wiki is old after two weeks. Keep it where the table is made. Then the person who changes the table sees it, and changes both in the same pull request:
+
+```sql
+COMMENT ON TABLE mart_daily_revenue IS 'One row per day. Revenue in rupiah, cancelled orders included.';
+COMMENT ON COLUMN customers.email IS 'personal data';
+```
+
+`COMMENT ON` works in PostgreSQL, DuckDB and Snowflake. In dbt it is the `description:` in the YAML file (Module 2.3), and `dbt docs generate` turns it into a small catalog with search and lineage. For a team with one dbt project, that is often enough.
+
+A machine can also **check** the people's half. This is the most useful part, because it can run in CI and stop a new table that nobody wants to own:
+
+:::drill python What is missing?
+Write `missing(table)`. `table` is a dictionary with `"about"`, `"owner"` and `"columns"` (column name to its note; an empty text means no note). Return a list of texts, in this order: `"about"` if the description is empty, `"owner"` if the owner is empty, then the name of every column that contains `email` or `phone` and has **no** note.
+@starter
+# write your function below this line
+
+@check
+defines("missing") ## Define missing(table).
+missing({"about": "One row per order", "owner": "team-shop", "columns": {"order_id": ""}}) == [] ## Complete. A normal column needs no note.
+missing({"about": "", "owner": "", "columns": {}}) == ["about", "owner"] ## Nobody has described it and nobody owns it.
+missing({"about": "x", "owner": "y", "columns": {"email": "", "city": ""}}) == ["email"] ## Personal data without a note.
+missing({"about": "x", "owner": "y", "columns": {"email": "personal data", "home_phone": ""}}) == ["home_phone"] ## The e-mail has its note, the phone has not.
+@hint
+Start with an empty list. Two `if`s for `about` and `owner`, then a loop over `table["columns"].items()`.
+@solution
+def missing(table):
+    found = [key for key in ("about", "owner") if not table[key]]
+    for column, note in table["columns"].items():
+        if ("email" in column or "phone" in column) and not note:
+            found.append(column)
+    return found
+:::
+
+### The tools with big names
+
+| Kind | Names you will hear | When |
+|---|---|---|
+| Already there | dbt docs | one team, one dbt project |
+| Part of the platform | Unity Catalog (Databricks), Horizon (Snowflake), Microsoft Purview, AWS Glue Data Catalog | nearly everything is on that one platform |
+| Open source | DataHub, OpenMetadata | many different systems, and somebody who runs the tool |
+| Bought | Atlan, Alation, Collibra | a large company with rules and auditors |
+
+DataHub and OpenMetadata can run on your computer with Docker, but they are heavy: DataHub was tested with 8 GB of memory, and OpenMetadata asks for at least 6 GB for Docker (from their documentation; we did not run them for this lesson). You do not need them to learn the idea.
+
+**One word, two meanings.** In Module 2.2 a *catalog* was the address book of Iceberg: it tells an engine where the files of a table are. A *data catalog* is for **people**. Some products, such as Unity Catalog, are both. In a meeting, ask which one is meant.
+
+### Why catalogs die, and how yours lives
+
+- **Start with the 20 tables that dashboards read**, not with all 4,000. They answer most questions.
+- **Write what surprises people.** "customer_id: the id of the customer" helps nobody. "Cancelled orders included" saves a meeting.
+- **The owner is a team, not a person.** People leave, teams stay.
+- **Delete.** A table that nobody has read for 90 days and nobody owns: ask, wait, and remove it. The best catalog is a shorter one.
+
+> 🛠 **Try it (20 min, Python with DuckDB).** Run a real little catalog. Generate the data first if `data/` does not exist yet (`python3 labs/shared/shopgen.py --out data`). Then:
+> ```bash
+> pip install duckdb
+> python3 labs/tryit/mini_catalog.py              # what is missing?
+> python3 labs/tryit/mini_catalog.py revenue      # search
+> ```
+> Open the page `catalog.html` that it wrote in your browser and use the search box. Now do the people's half: in part 2 of the script, add a `COMMENT ON TABLE` for `customers` and one for `products`, and a note on `customers.full_name` and `products.name`. Copy the form of the comments that are already there. Run it again. What do you do with `tmp_rina_test`?
+>
+> **You should see:** first `2 of 5 tables are complete`. `customers` has `no description, no owner, full_name: personal data?`. For `products` the machine also asks `name: personal data?`, and that is a false alarm: it is the name of a coffee. A machine can suspect; a person decides, and writes the note. After your comments it says `4 of 5`. The fifth, `tmp_rina_test`, is a copy of all customers with their e-mail addresses, without an owner. Do not describe it: ask Rina, then delete it. Searching for `email` also finds that copy, and exactly this is why a catalog matters when somebody asks you to erase their data. Measured with DuckDB 2.0.1.
+
+:::ask Your company buys a data catalog. After six months nobody uses it: most descriptions are empty. What would have helped most?
+@options
+a tool with a faster crawler and more connectors
+one person who describes all 4,000 tables alone
+* a rule: no new table without an owner and a text
+@why
+The crawler already fills the technical half. The people's half stays empty until it is part of the normal work: the description comes with the pull request, and CI checks it. One person cannot know what 4,000 tables mean.
+:::
+
 ## @lab Lab: build a data quality gate
 Write the data contract for the orders feed and implement the gate that enforces it: row validation with quarantine, schema-drift detection, freshness, a robust volume monitor, and a distribution-shift measure. 26 tests check each piece and run the whole gate against deliberately broken versions of the data.
 
@@ -716,6 +856,14 @@ Tests judge what arrived; monitors judge what should have arrived. A pipeline ne
 - [ ] A full copy of the deleted rows in a separate, locked table for one year
 
 > You must be able to show the deletion happened, but keeping the personal data you were asked to remove would defeat it. Record source ids and times only.
+
+### A crawler reads `information_schema` every night. Which part of a data catalog can it NOT fill in?
+- [ ] The names and the types of all the columns in a table
+- [ ] The list of tables that were added to the warehouse since yesterday
+- [x] What one row means, and which team answers for the table
+- [ ] In how many tables a column named `order_id` exists
+
+> The database knows its own structure, but not its meaning. Description and owner come from people, so keep them next to the code and let CI refuse a table without them.
 
 ## @resources
 - [Great Expectations documentation](https://docs.greatexpectations.io/)
