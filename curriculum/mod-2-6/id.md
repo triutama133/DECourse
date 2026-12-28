@@ -1328,7 +1328,17 @@ Namanya sama, janjinya tidak. Ini pertanyaan wawancara yang disukai:
 | **BigQuery** | BigQuery, biasanya 5 sampai 30 menit setelah perubahan | tidak, untuk jenis yang biasa (incremental): ia menambahkan baris terbaru saat Anda membaca | bahkan query ke tabel **besar** bisa memakai jawaban yang disimpan dengan sendirinya (*smart tuning*) |
 | **Snowflake** | Snowflake, di latar belakang, dan Anda membayar pekerjaan itu | tidak | hanya satu tabel, tanpa join; butuh Enterprise Edition |
 
-Untuk join, Snowflake punya **dynamic table**: Anda menulis query dan umur yang Anda terima (`TARGET_LAG = '1 hour'`), dan Snowflake menjaganya sesegar itu. (Aturan ini berasal dari dokumentasi pembuatnya pada Desember 2026, bukan kami ukur. Aturan bisa berubah: baca lagi halamannya sebelum memutuskan.)
+Untuk join, Snowflake punya **dynamic table**: Anda menulis query dan umur yang Anda terima (`TARGET_LAG = '1 hour'`), dan Snowflake menjaganya sesegar itu.
+
+**Kami mencobanya di akun sungguhan** (Desember 2026, 2 juta penjualan, lalu satu penjualan baru):
+
+| Ditanya tepat setelah penjualan baru | Jawaban | Yang kami lihat |
+|---|---|---|
+| BigQuery, materialized view | baru | ia membaca 1.616 byte: jawaban yang disimpan ditambah satu baris baru |
+| Snowflake, materialized view | baru | view-nya sendiri tertinggal 56 detik, dan jawabannya tetap benar |
+| Snowflake, dynamic table dengan `TARGET_LAG = '1 minute'` | **lama** | 30 detik kemudian sudah benar |
+
+Materialized view dengan join berhasil di BigQuery. Snowflake berkata `Join types [INNER_JOIN] not allowed in view definition`. Dua hal tidak kami ukur dan kami ambil dari dokumentasi pembuatnya: angka 5 sampai 30 menit, dan Enterprise Edition (trial kami memilikinya; kalau Anda memilih Standard untuk trial di Materi 10, bersiaplah melihat error). Aturan bisa berubah: baca lagi halamannya sebelum memutuskan.
 
 ### Atau buat tabel kecilnya sendiri
 
@@ -1388,6 +1398,34 @@ def cheaper(reads, refreshes, big, small):
 > ```
 >
 > **Seharusnya Anda melihat:** view dan materialized view sama-sama berkata `700,010,000`, dalam sekitar `47` ms dan kurang dari `0.5` ms. Setelah satu penjualan baru, view berkata `701,010,000` dan materialized view tetap `700,010,000`. Refresh biasa membuat pembaca menunggu: `1.0 s`, karena skripnya menahan refresh itu selama satu detik. `CONCURRENTLY` mula-mula berkata `cannot refresh materialized view`, karena unique index-nya belum ada; dengan index itu, pembaca menunggu `0.0 s`. Mengganti satu hari saja butuh sekitar `0.07` detik, melawan `0.14` detik untuk semuanya. Selisih itu membesar bersama tabelnya: dengan data sepuluh tahun, satu hari tetap satu hari. Diukur dengan PostgreSQL 16.
+
+> 🛠 **Coba sendiri (15 menit, BigQuery, tambahan).** Kalau Anda sudah mengerjakan Materi 9, Anda punya proyek BigQuery gratis dan perintah `bq`. Tanpa billing, ini tidak berbiaya. Anda bertanya ke tabel **besar**, dan BigQuery memutuskan sendiri untuk memakai jawaban yang disimpan. Tebak dulu: berapa byte sebelumnya, dan berapa sesudahnya?
+> ```bash
+> export P=ID-PROYEK-ANDA
+> bq --project_id=$P --location=US mk --dataset --default_table_expiration 86400 $P:mv_test
+> sql() { bq --project_id=$P query --use_legacy_sql=false "$@"; }
+>
+> sql "CREATE TABLE mv_test.sales AS
+>      SELECT n AS sale_id, DATE_ADD(DATE '2026-01-01', INTERVAL MOD(n, 100) DAY) AS day,
+>             MOD(n, 50) AS shop, 20000 + MOD(n, 7) * 5000 AS total_idr
+>      FROM UNNEST(GENERATE_ARRAY(0, 1999)) a, UNNEST(GENERATE_ARRAY(1, 1000)) b, UNNEST([a * 1000 + b]) n"
+> sql "CREATE MATERIALIZED VIEW mv_test.mv_daily AS
+>      SELECT day, shop, COUNT(*) AS sales, SUM(total_idr) AS revenue_idr FROM mv_test.sales GROUP BY day, shop"
+>
+> Q="SELECT day, SUM(total_idr) AS revenue_idr FROM mv_test.sales WHERE day = '2026-03-11' GROUP BY day"
+> sql --dry_run "$Q"          # sebelum refresh pertama selesai
+> sleep 60                    # beri BigQuery waktu untuk refresh pertama
+> sql --dry_run "$Q"          # pertanyaan yang sama lagi
+>
+> echo '{"sale_id": 9000001, "day": "2026-03-11", "shop": 7, "total_idr": 1000000}' > one.json
+> sql "$Q"
+> bq --project_id=$P --location=US load --source_format=NEWLINE_DELIMITED_JSON mv_test.sales one.json
+> sql "$Q"                    # apakah penjualan baru sudah masuk?
+>
+> bq --project_id=$P rm -r -f --dataset $P:mv_test
+> ```
+>
+> **Seharusnya Anda melihat:** dry run pertama berkata `32000000 bytes`, yang kedua `1600 bytes`, untuk pertanyaan yang sama pada tabel yang sama. Itulah smart tuning. Pendapatannya `700015000`, dan tepat setelah pemuatan `701015000`: tidak pernah lama. Kalau dry run kedua masih berkata 32000000, refresh pertama belum selesai: tunggu satu menit lagi. Penjualan baru kami tambahkan dengan load job karena sandbox gratis tidak mengizinkan `INSERT`. Satu peringatan soal uang: BigQuery menagih minimal 10 MB per tabel, jadi pada tabel sekecil ini hematnya lebih sedikit dari kelihatannya. Pada 2 miliar baris, selisihnya uang sungguhan. Diukur di proyek sungguhan tanpa billing pada 29 Desember 2026.
 
 :::ask Sebuah materialized view di PostgreSQL menampilkan angka kemarin. Tidak ada job yang gagal. Apa alasan yang paling mungkin?
 @options

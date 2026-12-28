@@ -1328,7 +1328,17 @@ The name is the same, the promise is not. This is a favourite interview question
 | **BigQuery** | BigQuery, normally 5 to 30 minutes after a change | no, for the normal (incremental) kind: it adds the newest rows while you read | even a query on the **big** table can use the saved answer by itself (*smart tuning*) |
 | **Snowflake** | Snowflake, in the background, and you pay for that work | no | one table only, no joins; needs the Enterprise Edition |
 
-For joins, Snowflake has the **dynamic table**: you write the query and the age you accept (`TARGET_LAG = '1 hour'`), and Snowflake keeps it that fresh. (These rules are from the makers' documentation in December 2026, not measured by us. Rules change: read the page again before you decide.)
+For joins, Snowflake has the **dynamic table**: you write the query and the age you accept (`TARGET_LAG = '1 hour'`), and Snowflake keeps it that fresh.
+
+**We tried it on real accounts** (December 2026, 2 million sales, then one new sale):
+
+| Asked directly after the new sale | Answer | What we saw |
+|---|---|---|
+| BigQuery, materialized view | new | it read 1,616 bytes: the saved answer plus the one new row |
+| Snowflake, materialized view | new | the view itself was 56 seconds behind, and the answer was still right |
+| Snowflake, dynamic table with `TARGET_LAG = '1 minute'` | **old** | 30 seconds later it was right |
+
+A materialized view with a join worked in BigQuery. Snowflake said `Join types [INNER_JOIN] not allowed in view definition`. Two things we did not measure and took from the makers' documentation: the 5 to 30 minutes, and the Enterprise Edition (our trial has it; if you chose Standard for the trial in Lesson 10, expect an error). Rules change: read the page again before you decide.
 
 ### Or build the small table yourself
 
@@ -1388,6 +1398,34 @@ def cheaper(reads, refreshes, big, small):
 > ```
 >
 > **You should see:** the view and the materialized view both say `700,010,000`, in about `47` ms and less than `0.5` ms. After one new sale the view says `701,010,000` and the materialized view still `700,010,000`. A normal refresh makes the reader wait: `1.0 s`, because the script holds the refresh open for one second. `CONCURRENTLY` first says `cannot refresh materialized view`, because the unique index is missing; with it, the reader waited `0.0 s`. Replacing only one day took about `0.07` s against `0.14` s for everything. That gap grows with the table: with ten years of data, one day is still one day. Measured with PostgreSQL 16.
+
+> 🛠 **Try it (15 min, BigQuery, extra).** If you did Lesson 9, you have a free BigQuery project and the `bq` command. Without billing this costs nothing. You ask the **big** table, and BigQuery decides by itself to use the saved answer. Guess first: how many bytes before, and how many after?
+> ```bash
+> export P=YOUR-PROJECT-ID
+> bq --project_id=$P --location=US mk --dataset --default_table_expiration 86400 $P:mv_test
+> sql() { bq --project_id=$P query --use_legacy_sql=false "$@"; }
+>
+> sql "CREATE TABLE mv_test.sales AS
+>      SELECT n AS sale_id, DATE_ADD(DATE '2026-01-01', INTERVAL MOD(n, 100) DAY) AS day,
+>             MOD(n, 50) AS shop, 20000 + MOD(n, 7) * 5000 AS total_idr
+>      FROM UNNEST(GENERATE_ARRAY(0, 1999)) a, UNNEST(GENERATE_ARRAY(1, 1000)) b, UNNEST([a * 1000 + b]) n"
+> sql "CREATE MATERIALIZED VIEW mv_test.mv_daily AS
+>      SELECT day, shop, COUNT(*) AS sales, SUM(total_idr) AS revenue_idr FROM mv_test.sales GROUP BY day, shop"
+>
+> Q="SELECT day, SUM(total_idr) AS revenue_idr FROM mv_test.sales WHERE day = '2026-03-11' GROUP BY day"
+> sql --dry_run "$Q"          # before the first refresh is finished
+> sleep 60                    # give BigQuery time for the first refresh
+> sql --dry_run "$Q"          # the same question again
+>
+> echo '{"sale_id": 9000001, "day": "2026-03-11", "shop": 7, "total_idr": 1000000}' > one.json
+> sql "$Q"
+> bq --project_id=$P --location=US load --source_format=NEWLINE_DELIMITED_JSON mv_test.sales one.json
+> sql "$Q"                    # is the new sale in it?
+>
+> bq --project_id=$P rm -r -f --dataset $P:mv_test
+> ```
+>
+> **You should see:** the first dry run says `32000000 bytes`, the second `1600 bytes`, for the same question on the same table. That is smart tuning. The revenue is `700015000`, and directly after the load `701015000`: never old. If the second dry run still says 32000000, the first refresh is not finished: wait another minute. We add the new sale with a load job because the free sandbox does not allow `INSERT`. One warning about money: BigQuery bills at least 10 MB per table, so on a table this small you save less than it looks. On 2 billion rows the difference is real money. Measured on a real project without billing on 29 December 2026.
 
 :::ask A materialized view in PostgreSQL shows yesterday's numbers. No job failed. What is the most likely reason?
 @options
