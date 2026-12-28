@@ -11,6 +11,7 @@ why: Tutorial daring sering mengklaim star schema sudah kuno dan menyuruh Anda m
 - Memilih tipe SCD yang tepat (Tipe 0, 1, 2, atau 3) untuk setiap atribut, serta mengimplementasikan SCD Tipe 2 dengan rentang validitas dan as-of join
 - Menerapkan surrogate key dan anggota khusus "unknown" agar setiap baris fakta selalu merujuk ke baris dimensi yang valid
 - Menguji star schema untuk memastikan grain, integritas referensial, serta rekonsiliasi total angka dengan data sumber
+- Memilih antara tabel fakta transaction, periodic snapshot, accumulating snapshot, dan factless, serta merencanakannya bersama dalam bus matrix
 
 ## @prereq
 Modul 0.3 dan 1.3 (join, jebakan fan-out, window function seperti LEAD, dan CTE rekursif). Lab ini menggunakan SQL murni pada SQLite ditambah skrip pembantu Python ringan; tidak perlu instalasi tambahan untuk `test_lab.py` atau `check.py` (pasang `pytest` lewat `pip install pytest` jika Anda ingin menjalankan `scripts/prove.py`).
@@ -586,6 +587,186 @@ seharusnya memakai tabel dimensi sebagai gantinya
 Fakta punya satu baris per item pesanan. Nilai pesanan rata-rata adalah pendapatan dibagi jumlah pesanan; merata-ratakan total item menghasilkan item rata-rata, yang lebih rendah saat pesanan punya beberapa item.
 :::
 
+## @part Fakta untuk setiap proses
+
+## @lesson Empat jenis tabel fakta, dan satu rencana untuk seluruh perusahaan
+Sampai sekarang tabel fakta Anda punya satu baris per penjualan. Tetapi manajer juga bertanya: "Berapa **stoknya**?", "Berapa **lama** pengiriman?", "Promo mana yang **tidak laku** sama sekali?" Tabel penjualan tidak bisa menjawabnya. Setiap pertanyaan butuh jenis tabel faktanya sendiri. Ada empat, dan Anda akan membuat tiga di antaranya di sini.
+
+| Jenis | Satu baris adalah | Menjawab |
+|---|---|---|
+| **Transaction** (sudah Anda kenal) | satu hal yang terjadi | Berapa yang kita jual? |
+| **Periodic snapshot** | keadaan di akhir setiap hari | Ada berapa? |
+| **Accumulating snapshot** | satu pesanan, dengan tanggal untuk setiap langkah | Berapa lama, dan di mana ia menunggu? |
+| **Factless** | satu hal yang benar terjadi, tanpa angka | Apa yang **tidak** terjadi? |
+
+### Periodic snapshot: sebuah foto setiap malam
+
+:::talk Menjumlahkan stok
+@teacher Setiap malam kita mencatat berapa kantong Gayo yang ada di gudang. Senin 10, Selasa 7, Rabu 7.
+@ask Seorang rekan menulis `SUM(stock)` untuk tiga hari ini dan melaporkan 24 kantong. Apa kata Anda?
+@choice Benar, jumlah tiga hari itu 24 | Hitungannya benar, tetapi lihat ke dalam gudang: apakah ada 24 kantong? Coba lagi.
+@choice * Salah: kantong yang sama dihitung tiga kali | Ya. Kantong yang diam tiga hari ada di ketiga foto. Anda boleh menjumlahkan stok antarproduk pada satu hari, tetapi tidak pernah antarhari. Angka seperti ini disebut semi-additive.
+@choice Salah: Selasa dan Rabu adalah duplikat | Keduanya terlihat sama, tetapi kedua foto itu nyata: pada hari Rabu tidak ada yang terjual. Coba lagi.
+@teacher Untuk beberapa hari, ambil foto **terakhir** atau **rata-ratanya**. Perhatikan juga hari Rabu: tidak ada yang terjadi, tetapi barisnya tetap ada. Itulah yang membuatnya snapshot.
+:::
+
+:::drill sql Buat foto malam hari
+`movements` berisi barang yang masuk (+) dan keluar (-). Tampilkan `day`, `product`, dan `stock` (yang ada di akhir hari itu) untuk **setiap** hari dan **setiap** produk, 8 baris, urut menurut `product`, lalu `day`. Kalender dan daftar produk sudah disiapkan.
+@data kopiku
+@names
+@ordered
+@starter
+WITH RECURSIVE movements(day, product, change) AS (
+  VALUES ('2026-02-01', 'Gayo', 10), ('2026-02-01', 'Toraja', 5),
+         ('2026-02-02', 'Gayo', -3),
+         ('2026-02-04', 'Gayo', -2), ('2026-02-04', 'Toraja', -1)
+),
+cal(day) AS (
+  SELECT '2026-02-01' UNION ALL SELECT date(day, '+1 day') FROM cal WHERE day < '2026-02-04'
+),
+products_list AS (SELECT DISTINCT product FROM movements)
+-- tulis SELECT Anda di bawah baris ini
+
+@check
+/cross\s+join/ ## Setiap hari dengan setiap produk: `cal CROSS JOIN products_list`.
+/left\s+join/ ## Hari tanpa pergerakan harus tetap ada: `LEFT JOIN movements`.
+/over\s*\(/ ## Stok adalah total berjalan: `SUM(...) OVER (...)`.
+@hint
+`SUM(COALESCE(m.change, 0)) OVER (PARTITION BY p.product ORDER BY c.day)`. Gabungkan `movements` pada hari **dan** produk.
+@solution
+WITH RECURSIVE movements(day, product, change) AS (
+  VALUES ('2026-02-01', 'Gayo', 10), ('2026-02-01', 'Toraja', 5),
+         ('2026-02-02', 'Gayo', -3),
+         ('2026-02-04', 'Gayo', -2), ('2026-02-04', 'Toraja', -1)
+),
+cal(day) AS (
+  SELECT '2026-02-01' UNION ALL SELECT date(day, '+1 day') FROM cal WHERE day < '2026-02-04'
+),
+products_list AS (SELECT DISTINCT product FROM movements)
+SELECT c.day, p.product,
+       SUM(COALESCE(m.change, 0)) OVER (PARTITION BY p.product ORDER BY c.day) AS stock
+FROM cal c
+CROSS JOIN products_list p
+LEFT JOIN movements m ON m.day = c.day AND m.product = p.product
+ORDER BY p.product, c.day;
+:::
+
+### Accumulating snapshot: perjalanan satu pesanan
+
+Pesanan dibuat, dibayar, dikirim, lalu diterima. Di sumbernya, setiap langkah adalah satu baris. Untuk melihat **berapa lama** setiap pesanan, taruh semua langkah satu pesanan di **satu baris**, dengan kolom tanggal untuk setiap langkah. Baris ini istimewa: ia **diperbarui** saat langkah berikutnya terjadi. Tabel fakta yang lain hanya menerima baris baru.
+
+:::sqlsteps Dari langkah menjadi satu baris
+@data kopiku
+@stage 1. Satu baris per langkah
+WITH ev(order_id, step, step_date) AS (VALUES (201,'placed','2026-01-05'),(201,'shipped','2026-01-06'),(201,'delivered','2026-01-09'),(202,'placed','2026-01-05'),(202,'shipped','2026-01-08')) SELECT * FROM ev
+@say
+Lima baris, dua pesanan. Tidak ada yang bisa membaca lama pengiriman dari sini.
+@stage 2. Beri setiap langkah kolomnya sendiri
+WITH ev(order_id, step, step_date) AS (VALUES (201,'placed','2026-01-05'),(201,'shipped','2026-01-06'),(201,'delivered','2026-01-09'),(202,'placed','2026-01-05'),(202,'shipped','2026-01-08')) SELECT order_id, CASE WHEN step='placed' THEN step_date END AS placed, CASE WHEN step='shipped' THEN step_date END AS shipped, CASE WHEN step='delivered' THEN step_date END AS delivered FROM ev
+@say
+Masih lima baris, tetapi setiap tanggal kini ada di kolomnya sendiri. Sisanya NULL.
+@stage 3. Tekan setiap pesanan menjadi satu baris dengan MAX
+WITH ev(order_id, step, step_date) AS (VALUES (201,'placed','2026-01-05'),(201,'shipped','2026-01-06'),(201,'delivered','2026-01-09'),(202,'placed','2026-01-05'),(202,'shipped','2026-01-08')) SELECT order_id, MAX(CASE WHEN step='placed' THEN step_date END) AS placed, MAX(CASE WHEN step='shipped' THEN step_date END) AS shipped, MAX(CASE WHEN step='delivered' THEN step_date END) AS delivered FROM ev GROUP BY order_id
+@say
+`MAX` mengabaikan NULL, jadi ia mengambil satu tanggal yang nyata. Mengubah baris menjadi kolom seperti ini disebut **pivot**. Pesanan 202 belum punya tanggal terima, dan NULL itu adalah informasi: ia masih di jalan.
+:::
+
+:::drill sql Berapa lama setiap pesanan?
+Tampilkan satu baris per pesanan: `order_id`, `placed`, `delivered`, dan `days_to_deliver` (bilangan bulat, NULL kalau belum sampai), urut menurut `order_id`.
+@data kopiku
+@names
+@ordered
+@starter
+WITH order_events(order_id, step, step_date) AS (
+  VALUES (201, 'placed', '2026-01-05'), (201, 'paid', '2026-01-05'), (201, 'shipped', '2026-01-06'), (201, 'delivered', '2026-01-09'),
+         (202, 'placed', '2026-01-05'), (202, 'paid', '2026-01-07'), (202, 'shipped', '2026-01-08'),
+         (203, 'placed', '2026-01-06'), (203, 'paid', '2026-01-06'), (203, 'shipped', '2026-01-10'), (203, 'delivered', '2026-01-12')
+)
+-- tulis SELECT Anda di bawah baris ini
+
+@check
+/case\s+when/ ## Beri setiap langkah kolomnya sendiri dengan `CASE WHEN`.
+/group\s+by/ ## Satu baris per pesanan: `GROUP BY order_id`.
+@hint
+Buat kedua tanggal di CTE kedua, lalu `CAST(julianday(delivered) - julianday(placed) AS INTEGER)`. Dengan tanggal NULL jawabannya otomatis NULL.
+@solution
+WITH order_events(order_id, step, step_date) AS (
+  VALUES (201, 'placed', '2026-01-05'), (201, 'paid', '2026-01-05'), (201, 'shipped', '2026-01-06'), (201, 'delivered', '2026-01-09'),
+         (202, 'placed', '2026-01-05'), (202, 'paid', '2026-01-07'), (202, 'shipped', '2026-01-08'),
+         (203, 'placed', '2026-01-06'), (203, 'paid', '2026-01-06'), (203, 'shipped', '2026-01-10'), (203, 'delivered', '2026-01-12')
+),
+life AS (
+  SELECT order_id,
+         MAX(CASE WHEN step = 'placed' THEN step_date END) AS placed,
+         MAX(CASE WHEN step = 'delivered' THEN step_date END) AS delivered
+  FROM order_events GROUP BY order_id
+)
+SELECT order_id, placed, delivered,
+       CAST(julianday(delivered) - julianday(placed) AS INTEGER) AS days_to_deliver
+FROM life ORDER BY order_id;
+:::
+
+Hati-hati dengan rata-ratanya: pesanan 201 dan 203 butuh 4 dan 6 hari, jadi rata-ratanya 5. Tetapi pesanan 202 tidak ikut dihitung, karena belum sampai. Kalau banyak pesanan lambat masih di jalan, rata-ratanya terlihat **lebih baik** daripada kenyataan. Selalu tampilkan jumlah pesanan yang masih terbuka di sebelahnya.
+
+### Factless: baris tanpa angka
+
+Beberapa fakta tidak punya apa pun untuk diukur. "Produk ini sedang promo pada hari ini." "Murid ini hadir di kelas." Baris itu sendiri adalah faktanya. Kekuatannya ada pada pertanyaan yang menjadi mungkin: **apa yang tidak terjadi?** Tabel penjualan tidak bisa memberi tahu promo mana yang gagal, karena penjualan yang tidak terjadi tidak punya baris.
+
+:::drill sql Promo yang tidak laku
+`promo` mencatat produk mana yang promo pada hari apa. Tampilkan `day` dan `product_id` dari setiap promo yang produknya **tidak** ada di pesanan mana pun pada hari yang sama, urut menurut `day`. Hitung semua pesanan, apa pun statusnya.
+@data kopiku
+@names
+@ordered
+@starter
+WITH promo(day, product_id) AS (
+  VALUES ('2026-01-15', 3), ('2026-01-15', 6), ('2026-01-16', 5), ('2026-01-16', 2), ('2026-01-21', 6)
+)
+-- tulis SELECT Anda di bawah baris ini
+
+@check
+/not\s+exists|is\s+null|except/ ## Cari yang tidak ada: `NOT EXISTS`, atau `LEFT JOIN` dengan `IS NULL`.
+@hint
+`WHERE NOT EXISTS (SELECT 1 FROM orders o JOIN order_items i ON ... WHERE o.order_date = promo.day AND i.product_id = promo.product_id)`
+@solution
+WITH promo(day, product_id) AS (
+  VALUES ('2026-01-15', 3), ('2026-01-15', 6), ('2026-01-16', 5), ('2026-01-16', 2), ('2026-01-21', 6)
+)
+SELECT day, product_id FROM promo
+WHERE NOT EXISTS (
+  SELECT 1 FROM orders o JOIN order_items i ON i.order_id = o.order_id
+  WHERE o.order_date = promo.day AND i.product_id = promo.product_id
+)
+ORDER BY day;
+:::
+
+:::ask Bank ingin saldo setiap rekening di akhir setiap bulan. Jenis tabel fakta apa itu?
+@options
+tabel transaction, satu baris per pembayaran
+accumulating snapshot, diperbarui tiap langkah
+* periodic snapshot, satu baris per rekening dan bulan
+@why
+Saldo adalah keadaan, difoto pada waktu yang teratur. Rekening tanpa pembayaran tetap mendapat baris. Anda boleh menjumlahkan saldo antar-rekening, tetapi tidak pernah antarbulan.
+:::
+
+### Rencana di satu halaman: bus matrix
+
+Anda tidak akan membuat satu tabel fakta, tetapi sepuluh, selama dua tahun, bersama orang lain. Kalau masing-masing membuat tabel pelanggannya sendiri, "pelanggan" berarti sepuluh hal yang berbeda. Jadi tim lebih dulu menggambar satu halaman: **proses** perusahaan sebagai baris, **dimensi** sebagai kolom.
+
+| Proses | Jenis | Tanggal | Pelanggan | Produk | Cabang | Kurir |
+|---|---|---|---|---|---|---|
+| Penjualan | transaction | ✓ | ✓ | ✓ | ✓ | |
+| Stok tiap malam | periodic | ✓ | | ✓ | ✓ | |
+| Pengiriman | accumulating | ✓ | ✓ | | ✓ | ✓ |
+| Promo | factless | ✓ | | ✓ | ✓ | |
+
+Bacalah dari dua arah. Satu **baris** adalah satu proyek: satu tabel fakta yang bisa Anda selesaikan dalam beberapa minggu. Satu **kolom** dengan beberapa centang adalah dimensi yang harus dipakai bersama, dengan key dan arti yang sama: **conformed dimension**. Karena Penjualan dan Stok berbagi Produk dan Cabang, nanti Anda bisa menaruh "terjual" di sebelah "stok". Karena Stok tidak punya Pelanggan, tidak ada yang bisa meminta stok per pelanggan, dan halaman ini sudah mengatakannya sebelum ada yang mencoba.
+
+Untuk membandingkan dua proses, jangan pernah menggabungkan kedua tabel fakta baris per baris. Jumlahkan masing-masing ke ukuran yang sama (misalnya produk dan hari), lalu gabungkan kedua hasilnya. Ini pola terakhir di Modul 1.3, Materi 14.
+
+> 🛠 **Coba (30 menit, kertas).** Gambarlah bus matrix sebuah **perpustakaan**. Pustakawan menanyakan empat hal: Berapa uang dari denda? Berapa eksemplar yang ada di rak setiap malam? Berapa lama orang meminjam buku? Anggota mana yang datang tetapi tidak meminjam apa pun? Untuk setiap pertanyaan tulis prosesnya, jenis tabel faktanya, kalimat "satu baris per ...", dan centang dimensinya: tanggal, anggota, buku, cabang. Baru setelah itu lanjutkan membaca.
+>
+> **Seharusnya Anda melihat:** denda: transaction, satu baris per denda yang dibayar (tanggal, anggota, buku, cabang). Rak: periodic snapshot, satu baris per buku, cabang, dan malam (tanpa anggota). Peminjaman: accumulating snapshot, satu baris per peminjaman dengan tanggal pinjam dan tanggal kembali (keempatnya). Kunjungan: factless, satu baris per anggota dan kunjungan (tanpa buku). Pertanyaan terakhir membandingkan kunjungan dengan peminjaman: anggota yang ada di yang pertama dan tidak ada di yang kedua. Tanggal dan cabang dicentang di keempat baris, jadi buatlah dua dimensi itu lebih dulu.
+
 ## @lab Lab: membangun star schema KopiKu
 Bangun data warehouse untuk KopiKu menggunakan SQL: dimensi tanggal, dimensi produk (SCD Tipe 1), dimensi pelanggan (SCD Tipe 2 lengkap dengan anggota unknown), dan tabel fakta pada grain item pesanan yang terhubung ke versi pelanggan yang valid pada saat pesanan dibuat. 13 unit test otomatis akan menguji integritas grain, referensial, rekonsiliasi nilai omset, serta verifikasi independen menggunakan script Python. Anda juga dibekali empat latihan sandbox interaktif di browser untuk melatih intuisi logika SCD.
 
@@ -752,6 +933,14 @@ Tentukan secara sadar untuk setiap atribut dimensi apakah histori masa lalunya b
 - [ ] AVG tidak bisa dipakai untuk uang dalam rupiah, sehingga database membulatkan jawabannya
 
 > Rata-rata nilai pesanan adalah total pendapatan dibagi jumlah pesanan yang berbeda. Pada warehouse KopiKu, AVG atas baris memberi 169.700 dibanding 337.457 per pesanan (materi 8).
+
+### Sebuah tabel punya satu baris per pesanan, dengan kolom `placed`, `shipped`, dan `delivered`, dan barisnya diperbarui. Untuk apa tabel ini?
+- [ ] Untuk melihat stok setiap produk di akhir setiap hari, juga pada hari yang sepi
+- [x] Untuk mengukur lama setiap langkah, dan pesanan mana yang masih di perjalanan
+- [ ] Untuk menyimpan setiap versi lama pesanan, supaya riwayat tidak pernah ditimpa
+- [ ] Untuk menemukan promo yang tidak laku, karena berisi baris tanpa angka apa pun
+
+> Ini accumulating snapshot: satu baris per proses, diisi langkah demi langkah. Stok tiap malam adalah periodic snapshot, versi lama adalah urusan SCD Type 2, dan promo tanpa angka adalah tabel factless.
 
 ## @resources
 - [Kimball Group: dimensional modeling techniques](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/)

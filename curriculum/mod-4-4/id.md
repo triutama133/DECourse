@@ -11,6 +11,7 @@ why: Banyak tutorial di internet hanya mengajarkan pembuatan DAG dengan tiga per
 - Menjamin pemuatan data ke analytical warehouse bersifat idempoten: tanggal yang sama dapat dijalankan dua kali, atau dengan urutan acak, dan menghasilkan data yang persis sama
 - Mengubah file yang belum tiba menjadi percobaan retry otomatis dan kiriman data yang rusak menjadi penolakan yang tidak memodifikasi kondisi data di warehouse
 - Menguji DAG secara lokal tanpa scheduler aktif menggunakan fungsi `dag.test()`, serta membaca status task dan riwayat percobaan (attempt)
+- Memimpin wawancara system design 45 menit: bertanya, menghitung, menggambar, merusak rancangan sendiri, dan menyebut harga setiap pilihan
 
 ## @prereq
 Modul 0.1 (virtual environment), 1.2 (idempotensi, retry), 1.6 (ingesti, checkpoint), 2.1 (DuckDB), dan 2.4 (konsep orkestrasi; labnya memakai Dagster, di sini Anda mempelajari Airflow). Anda memerlukan Python 3.10 hingga 3.13, ruang disk kosong sekitar 1 GB (instalasi Airflow sendiri membutuhkan sekitar 450 MB), dan beberapa menit untuk mengunduh paket dependensi. Jika Python sistem Anda lebih baru (misalnya Python 3.14), biarkan `uv` mengambil Python 3.12 terpisah tanpa menyentuh Python sistem: dengan venv mana pun aktif jalankan `pip install uv`, lalu `uv venv --python 3.12 .venv-airflow`, `source .venv-airflow/bin/activate`, dan `uv pip install -r labs/mod-4-4/requirements.txt --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.1.8/constraints-3.12.txt`. Diukur di mesin yang hanya punya Python 3.14: Python 3.12 siap dalam 4 detik, Airflow 3.1.8 terpasang dalam 10 detik, dan DAG referensi lulus ke-43 pemeriksaan.
@@ -301,9 +302,9 @@ Airflow melarang membaca file apa pun di dalam task
 Setiap nama file, klausa WHERE, dan jalur keluaran harus dibangun dari tanggal run (`ds`), bukan dari jam. Maka menjalankan ulang 5 Maret memproses 5 Maret, selambat apa pun Anda menjalankannya.
 :::
 
-## @lesson Cetak biru tugas teknis take-home 48 jam dan rubrik 10 poin manajer perekrutan
+## @lesson Tugas take-home: apa yang dicari peninjau
 
-Banyak proses rekrutmen data engineer menyertakan **tugas take-home**, sering dengan batas 48 jam, atau peninjauan repositori proyek (*DataTalksClub Data Engineering Zoomcamp* menilai proyek capstone-nya dengan rubrik peer-review). Peninjau hanya punya sedikit waktu untuk setiap kiriman, jadi mereka memeriksa kebersihan produksi lebih dulu: apakah bisa dijalankan dari clone baru, apakah ada tesnya, apakah aman dijalankan dua kali.
+Banyak perusahaan memberi Anda proyek kecil untuk dikerjakan di rumah, sering dengan waktu 48 jam. Orang yang membacanya punya sedikit waktu dan sepuluh kiriman lain. Jadi mereka tidak mencari kode yang pintar lebih dulu. Mereka mengajukan tiga pertanyaan sederhana: Apakah berjalan di komputer saya? Apakah ada tesnya? Apakah bisa saya jalankan dua kali?
 
 :::talk Apa yang dibuka reviewer lebih dulu
 @teacher Seorang manajer perekrutan punya 30 menit untuk masing-masing dari sepuluh tugas take-home. Mereka membuka milik Anda, sebuah repositori dengan pipeline, tes, dan Dockerfile.
@@ -314,20 +315,22 @@ Banyak proses rekrutmen data engineer menyertakan **tugas take-home**, sering de
 @teacher Tulis README untuk orang asing yang punya tiga puluh menit dan tidak bisa bertanya kepada Anda.
 :::
 
-Sebelum Anda mengumpulkan tugas take-home atau proyek portofolio apa pun, periksa repositori Anda menggunakan **Rubrik 10 Poin Manajer Perekrutan & Capstone Zoomcamp** ini (serta jalankan `python3 scripts/verify_portfolio.py proj-1 /path/ke/repo/anda` di terminal):
+Berikut sepuluh hal yang diperiksa peninjau. Pakailah sebagai daftar periksa Anda sendiri, untuk tugas take-home dan portofolio. Semuanya sudah pernah Anda buat di kursus ini.
 
-| # | Kriteria Penilaian | Apa yang Membuat Kiriman Ditolak dalam 60 Detik (❌) | Apa yang Meloloskan Anda ke Wawancara Final (✅) |
+| # | Pertanyaan | Tanda buruk | Tanda baik |
 |---|---|---|---|
-| **1** | **Reproduksibilitas Satu Perintah** | Notebook Jupyter dengan path lokal `/Users/budi/Desktop/data.csv` yang langsung crash di baris ke-3. | `Makefile` atau `docker compose up --build` di mana `make setup && make test && make run` langsung berjalan mulus di mesin baru. |
-| **2** | **Eksekusi Ulang & Backfill Idempoten** | Memakai `INSERT INTO` polos sehingga menjalankan skrip dua kali melipatgandakan angka omzet. | Penggantian partisi atomik (`DELETE WHERE ds = ?` + `INSERT`, atau `insert_overwrite` / `MERGE`), dibuktikan oleh tes yang menjalankan pipeline dua kali. |
-| **3** | **Validasi Batas & Dead-Letter Quarantine (DLQ)** | Memanggil `pd.to_numeric(..., errors="coerce")` atau membiarkan seluruh batch gagal hanya karena 1 baris rusak. | Kontrak skema Pydantic ketat di pintu masuk yang mengarahkan baris rusak beserta alasannya ke `quarantine_dlq.jsonl` dan memberi peringatan jika melebihi ambang SLA. |
-| **4** | **Kontrak Grain & Pemodelan Data Eksplisit** | Memuat satu tabel datar tanpa primary key, tipe data, maupun pemodelan. | Pemisahan lapisan `Staging → Core/Dimensional (Star Schema / SCD2 atau Data Vault) → BI Rollup Mart` dengan dokumentasi grain per tabel. |
-| **5** | **Partisi, Clustering & Penjaga Biaya Cloud** | Tabel warehouse tanpa partisi yang di-query dengan `SELECT *`. | Tabel dipartisi berdasarkan tanggal (`PARTITION BY order_date`) dan diklaster pada kunci filter utama (`CLUSTER BY store_id, status`). |
-| **6** | **Rangkaian Tes Kasus Tepi Otomatis (`pytest` + `dbt test`)** | Nol tes, atau hanya satu tes jalur normal pada 3 baris data bersih. | Unit test + integration test `pytest` yang menguji `NULL`, duplikat retry, angka negatif, event terlambat, dan konversi uang integer. |
-| **7** | **Infrastructure as Code (IaC) & Kebersihan Rahasia** | Klik manual di konsol cloud atau password tertulis langsung di file Python. | Terraform deklaratif (`main.tf`, `variables.tf`), `.env.example`, dan pemindai rahasia `.pre-commit-config.yaml`. |
-| **8** | **Continuous Integration (`.github/workflows/ci.yml`)** | Tanpa CI; kode rusak langsung di-push ke `main`. | Workflow GitHub Actions yang menjalankan `ruff`, `pytest`, dan `dbt build` pada setiap Push / Pull Request. |
-| **9** | **Observabilitas & Ringkasan Eksekusi** | Eksekusi senyap tanpa log (`print("done")`). | Log JSON terstruktur yang mencatat `rows_read`, `rows_loaded`, `rows_quarantined`, `net_revenue_sum`, dan `duration_ms`. |
-| **10** | **Design doc satu halaman (`DESIGN.md`)** | `README.md` yang hanya berisi daftar pustaka yang diinstal. | `README.md` ringkas ditambah `DESIGN.md` satu halaman dari Modul 2.5 (**ADR, Architecture Decision Record** punya fungsi yang sama), yang menjelaskan: **(a) Masalah Bisnis & KPI Stakeholder**, **(b) Diagram Arsitektur & Grain**, **(c) Trade-off yang Dipilih**, dan **(d) Apa yang Diubah jika Skala Tumbuh 100×**. |
+| **1** | Apakah berjalan di salinan baru? | path seperti `/Users/budi/Desktop/data.csv` | satu perintah dari README, misalnya `make run` |
+| **2** | Bisakah dijalankan dua kali? | run kedua menggandakan omzet | ia mengganti hari itu, dan sebuah tes membuktikannya |
+| **3** | Ke mana baris rusak pergi? | hilang diam-diam, atau satu baris rusak menghentikan semuanya | ke file karantina, masing-masing dengan alasannya |
+| **4** | Satu baris itu apa? | satu tabel lebar tanpa key | lapisan yang jelas, dan grain tertulis untuk setiap tabel |
+| **5** | Apa yang dibaca sebuah query? | `SELECT *` atas semua tahun | tabel dipartisi menurut tanggal, hanya kolom yang perlu |
+| **6** | Apa yang dicoba oleh tes? | tanpa tes, atau hanya tiga baris bersih | NULL, duplikat, nilai negatif, baris terlambat |
+| **7** | Di mana password-nya? | di dalam kode | di environment, dengan `.env.example`; urusan cloud di Terraform |
+| **8** | Siapa yang menjalankan tes? | tidak ada | GitHub Actions, di setiap push |
+| **9** | Apa yang dikatakan sebuah run? | `print("done")` | baris dibaca, dimuat, ditolak, dan totalnya |
+| **10** | Mengapa Anda membuatnya seperti ini? | README yang hanya berisi daftar alat | satu halaman `DESIGN.md` (Modul 2.5; sebagian tim menulis **ADR**, Architecture Decision Record, sebagai gantinya): masalahnya, sebuah gambar, apa yang Anda pilih dan apa harganya |
+
+**Cara memakai 48 jam.** Buat dulu versi paling sederhana yang berjalan dari awal sampai akhir, walaupun hanya dengan satu tabel. Lalu baris 2, 3, dan 6, karena itu menunjukkan bahwa Anda mengenal dunia nyata. Tulis README paling akhir, tetapi sisakan dua jam untuknya. Kalau waktu habis dan ada yang belum selesai, tuliskan: "Dengan waktu lebih banyak saya akan ..." Itu juga tanda yang baik.
 
 > 🛠 **Coba sendiri (15 menit, terminal).** Buat repositori yang sengaja lemah: `git init`, `README.md` yang hanya berisi judul, dan `pipeline.py` yang membaca `/Users/budi/Desktop/data.csv` lalu mencetak `done`, dalam satu commit. Jalankan `python3 scripts/verify_portfolio.py proj-1 <folder itu>`. Lalu telusuri sepuluh baris rubrik di atas dan tandai masing-masing: apakah verifier memeriksanya, atau perlu orang yang membaca kodenya?
 >
@@ -340,6 +343,147 @@ seberapa cerdas dan rumit algoritmenya
 berapa banyak alat yang dipakai stack-nya
 @why
 Peninjau punya sedikit waktu per kiriman, jadi mereka mencari tanda bahwa Anda bisa dipercaya dengan produksi: README yang jelas, tes, run ulang yang aman, dan tidak ada rahasia di repositori.
+:::
+
+## @lesson System design: menggambar pipeline dalam 45 menit
+
+Di wawancara **system design** tidak ada yang meminta kode. Anda mendapat satu kalimat, seperti "Rancang platform data untuk aplikasi kedai kopi", dan sebuah papan tulis. Tidak ada satu jawaban yang benar. Mereka ingin melihat **cara Anda berpikir**: apakah Anda bertanya dulu, apakah Anda menghitung, apakah Anda tahu apa yang bisa rusak? Semua bagiannya sudah pernah Anda buat. Materi ini memberi Anda urutan untuk memakainya.
+
+| Menit | Langkah | Yang Anda katakan atau gambar |
+|---|---|---|
+| 0–8 | **1. Bertanya** | Siapa yang memakai, seberapa segar, seberapa besar, seberapa tepat, apa yang rahasia? |
+| 8–13 | **2. Menghitung** | Event per detik, GB per hari, TB per tahun |
+| 13–28 | **3. Menggambar** | Sumber, mentah, bersih, model, sajian |
+| 28–38 | **4. Merusaknya** | Terlambat, dobel, salah, terlalu banyak, diulang |
+| 38–45 | **5. Menyebut harganya** | Apa yang dipilih, apa harganya, kapan Anda mengubahnya |
+
+### Langkah 1. Bertanya sebelum menggambar
+
+:::talk Lima menit pertama
+@teacher Pewawancara berkata: "KopiKu sekarang punya 2 juta pesanan sehari. Rancang pelaporan penjualan kami."
+@ask Apa yang Anda katakan lebih dulu?
+@choice "Saya akan memakai Kafka, Spark, dan Snowflake" | Itu alat, padahal Anda belum tahu masalahnya. Mungkin satu job malam sudah cukup. Coba lagi.
+@choice "Berapa komputer yang ingin Anda beli?" | Itu tugas Anda untuk mencari tahu, dari ukuran dan kesegarannya. Coba lagi.
+@choice * "Siapa yang membacanya, dan berapa umur angkanya?" | Ya. Jawabannya menentukan hampir semua hal lain: file malam atau stream langsung, murah atau mahal.
+@teacher Pewawancara menjawab: "Bagian keuangan butuh angka yang tepat setiap pagi pukul 7. Bagian operasional ingin layar langsung untuk satu jam terakhir, dan di situ sedikit salah tidak apa-apa." Sekarang Anda punya **dua** pembaca dengan dua kebutuhan berbeda.
+:::
+
+Lima pertanyaan cocok untuk hampir setiap kasus. Hafalkan:
+
+1. **Siapa** yang memakainya, dan untuk memutuskan apa?
+2. **Seberapa segar**: sehari, sejam, beberapa detik?
+3. **Berapa banyak** datanya, hari ini dan dua tahun lagi?
+4. **Seberapa tepat**: uang sampai rupiah terakhir, atau sebuah tren?
+5. **Apa yang rahasia**, dan siapa yang tidak boleh melihatnya?
+
+### Langkah 2. Hitung, kasar tetapi dengan suara
+
+Sehari punya 86.400 detik; Anda boleh bilang "sekitar 100.000". Satu pesanan membuat sekitar 5 event (dibuat, dibayar, dikemas, dikirim, diterima), jadi 2 juta pesanan adalah 10 juta event. Misalkan satu event 1 KB.
+
+:::drill python Dua angka untuk setiap rancangan
+Tulis dua fungsi. `per_second(events_per_day, peak)` mengembalikan event per detik pada saat paling ramai: rata-rata (sehari 86.400 detik) dikali `peak`, dibulatkan menjadi bilangan bulat. `gb_per_day(events_per_day, kb_each)` mengembalikan ukuran satu hari dalam GB. Hitung 1 GB sebagai 1.000.000 KB.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("per_second") ## Definisikan per_second(events_per_day, peak).
+defines("gb_per_day") ## Definisikan gb_per_day(events_per_day, kb_each).
+per_second(10_000_000, 1) == 116 ## 10 juta event sehari adalah sekitar 116 per detik rata-rata.
+per_second(10_000_000, 5) == 579 ## Lima kali lebih ramai saat makan siang: sekitar 579 per detik.
+gb_per_day(10_000_000, 1) == 10 ## 10 juta event berukuran 1 KB adalah 10 GB.
+gb_per_day(200_000, 5) == 1 ## 200.000 event berukuran 5 KB adalah 1 GB.
+@hint
+`round(events_per_day / 86_400 * peak)` dan `events_per_day * kb_each / 1_000_000`
+@solution
+def per_second(events_per_day, peak):
+    return round(events_per_day / 86_400 * peak)
+
+def gb_per_day(events_per_day, kb_each):
+    return events_per_day * kb_each / 1_000_000
+:::
+
+Jadi: sekitar 580 event per detik pada saat paling ramai, 10 GB sehari, 3,65 TB setahun. Sekarang katakan apa **arti** angkanya: "Satu hari muat di satu komputer biasa. Kita tidak butuh cluster besar untuk job malam. Tiga tahun sekitar 11 TB, jadi tabelnya harus dipartisi per hari."
+
+:::drill python Berapa biaya dashboard-nya?
+Sebuah warehouse meminta bayaran per TB yang dibaca query. Tulis `monthly_cost(gb_read, runs_per_day, usd_per_tb)`: biaya untuk 30 hari, dibulatkan menjadi bilangan bulat. Hitung 1 TB sebagai 1.000 GB. Perhatikan beda kedua contohnya: yang satu membaca seluruh tahun, yang satu hanya hari ini.
+@starter
+# tulis fungsi Anda di bawah baris ini
+
+@check
+defines("monthly_cost") ## Definisikan monthly_cost(gb_read, runs_per_day, usd_per_tb).
+monthly_cost(3650, 96, 5) == 52560 ## Setiap 15 menit atas seluruh tahun: 52.560 dolar sebulan.
+monthly_cost(10, 96, 5) == 144 ## Layar yang sama, hanya partisi hari ini: 144 dolar.
+monthly_cost(1000, 1, 5) == 150 ## 1 TB sekali sehari: 150 dolar.
+@hint
+`gb_read / 1000 * runs_per_day * 30 * usd_per_tb`, di dalam `round(...)`.
+@solution
+def monthly_cost(gb_read, runs_per_day, usd_per_tb):
+    return round(gb_read / 1000 * runs_per_day * 30 * usd_per_tb)
+:::
+
+### Langkah 3. Gambar lima kotak
+
+Hampir semua platform data adalah lima kotak yang sama. Gambar dulu, dari kiri ke kanan, dan baru setelah itu tulis alat di setiap kotak:
+
+```text
+SOURCE  ->  RAW        ->  CLEAN      ->  MODEL      ->  SERVE
+shop DB     as it came     checked,       facts and      dashboard,
+app         never          no double      dimensions     live screen
+            changed        rows
+            --------- orchestrator, checks, alerts ---------
+```
+
+Lalu biarkan **kesegaran** memilih jalannya, satu jalan per pembaca:
+
+| Umur angka boleh | Jalannya | Materi |
+|---|---|---|
+| satu hari | satu job per malam: sederhana, murah, mudah diulang | Modul 2.4 |
+| 15 menit sampai satu jam | job yang sama, lebih sering, hanya baris baru | Modul 1.6 |
+| beberapa detik | stream: lebih banyak bagian, lebih banyak kerja di malam hari | Modul 3.2 dan 3.3 |
+
+Untuk KopiKu: change data capture mengambil setiap perubahan dari database toko ke sebuah log (Modul 3.2). Sebuah job stream menghitung satu jam terakhir untuk operasional. Log yang sama ditulis ke file mentah, dan job malam membangun tabel yang tepat untuk keuangan. Malam hari memperbaiki apa yang harus ditebak oleh stream.
+
+:::ask Tim marketing membaca satu laporan setiap Senin pagi. Seorang kandidat menggambar Kafka dan Flink untuk itu. Apa masalahnya?
+@options
+Kafka terlalu lambat untuk laporan hari Senin
+* stream itu mahal, dan tidak ada yang butuh
+Flink tidak bisa menulis hasil ke sebuah tabel
+@why
+Laporannya boleh berumur satu hari, jadi satu job malam sudah cukup. Stream berjalan sepanjang hari, butuh lebih banyak perawatan, dan lebih mahal. Memilih jalan yang sederhana, dan mengatakan alasannya, adalah yang dilakukan engineer senior.
+:::
+
+### Langkah 4. Rusak gambar Anda sendiri
+
+Jangan tunggu pewawancara menemukan lubangnya. Lewati enam hal ini dan jawab masing-masing dengan satu kalimat:
+
+| Bagaimana kalau... | Jawaban yang baik |
+|---|---|
+| file atau event datang **terlambat**? | Job membangun ulang 3 hari terakhir setiap malam. Layar langsung menerima 10 menit, lalu malam memperbaikinya. |
+| hal yang sama datang **dua kali**? | Setiap pesanan punya id. Pemuatan mengganti, bukan menambah. |
+| datanya **salah**? | Pemeriksaan antara mentah dan bersih. Baris rusak masuk karantina; terlalu banyak baris rusak menghentikan run. |
+| sebuah kolom **berubah**? | Kontrak dengan tim toko, dan pemeriksaan yang gagal dengan jelas di hari pertama. |
+| kita harus **mengulang** bulan lalu? | File mentah tidak pernah diubah, jadi setiap hari bisa dibangun lagi darinya. |
+| datanya **10 kali lebih banyak**? | 100 GB sehari. Partisi menjaga query tetap kecil; job malam pindah ke beberapa mesin. |
+
+### Langkah 5. Sebutkan harga pilihan Anda
+
+Setiap pilihan ada harganya. Katakan sendiri, dengan satu pola kalimat:
+
+> "Saya memilih **X** karena **kebutuhannya**. Harganya **Y**. Saya akan mengubahnya kalau **Z**."
+
+Contohnya: "Saya memilih satu job malam untuk keuangan, karena pukul 7 sudah cukup awal. Harganya, kesalahan baru terlihat keesokan paginya. Saya akan mengubahnya kalau keuangan butuh angka di siang hari."
+
+> 🛠 **Coba (45 menit, kertas dan timer).** Pasang timer dan bicaralah dengan suara, seolah ada yang mendengarkan. Pertanyaannya: "Sebuah aplikasi pesan antar makanan punya 500.000 pesanan sehari. Selama pesanan di jalan, ponsel pengemudi mengirim posisinya setiap 10 detik, rata-rata selama 30 menit. Pelanggan ingin melihat pengemudi di peta. Bos ingin laporan waktu pengiriman setiap pagi. Rancanglah." Pakai lima langkah dan menit dari tabel. Lalu beri diri Anda satu poin untuk setiap baris di bawah.
+>
+> **Seharusnya Anda melihat:** (1) Anda mengajukan minimal empat pertanyaan sebelum menggambar. (2) Anda menghitung 180 posisi per pesanan, jadi 90 juta sehari, sekitar 1.042 per detik rata-rata, dan beberapa kali lipatnya saat makan malam. (3) Dengan 0,2 KB per posisi ini 18 GB sehari. (4) Peta dan laporan punya jalan yang berbeda: peta hanya butuh posisi **terbaru**, sebuah penyimpanan kecil dan cepat yang ditimpa, bukan warehouse. (5) Laporannya adalah accumulating snapshot, satu baris per pesanan (Modul 1.4, Materi 9). (6) Anda mengatakan apa yang terjadi kalau ponsel tidak ada sinyal dan mengirim posisi terlambat atau dua kali. (7) Anda mengatakan bahwa posisi orang bersifat pribadi, dan setelah berapa hari Anda menghapusnya. (8) Anda menyebut harga dari satu pilihan. Enam poin atau lebih: Anda siap untuk yang sungguhan pertama. Kurang dari itu: baca langkah yang terlewat, dan ulangi besok dengan aplikasi lain.
+
+:::ask Pewawancara bertanya: "Dan kalau event yang sama datang dua kali?" Apa yang ingin mereka dengar?
+@options
+* pemuatan mengganti menurut id, jadi ulangan tak mengubah
+jaringannya bagus, jadi hal ini tidak benar-benar terjadi
+kita hitung barisnya tiap bulan dan hapus kelebihannya
+@why
+Pengulangan itu biasa: ponsel mengirim lagi, sebuah task diulang. Rancangan yang membuat pengulangan tidak berbahaya (idempotent) lebih berharga daripada janji bahwa itu tidak pernah terjadi.
 :::
 
 ## @lab Lab: lima langkah membangun pipeline produksi harian di Airflow
@@ -468,6 +612,14 @@ Di dalam sistem orkestrasi data, operasi retry, rerun manual, dan backfill adala
 - [ ] Airflow akan menghapus jadwal lama dan memilih start date baru secara acak untuk keberlanjutan pipeline
 
 > Fitur catchup akan memicu eksekusi otomatis untuk setiap interval jadwal yang terlewat di masa lalu. Menonaktifkannya (`catchup=False`) menjaga agar eksekusi historis tetap berada di bawah kendali penuh Anda melalui perintah backfill yang disengaja.
+
+### Di wawancara system design Anda mendengar "Rancang pelaporan penjualan kami". Apa yang Anda lakukan lebih dulu?
+- [ ] Langsung menggambar lima kotak dan menulis alat terkenal di setiap kotaknya
+- [ ] Menjelaskan pipeline dari proyek terakhir Anda, karena Anda sangat mengenalnya
+- [x] Bertanya siapa yang membaca angkanya, seberapa segar dan tepat, dan mengapa
+- [ ] Menghitung biaya sebuah cluster besar, supaya anggarannya jelas bagi semuanya
+
+> Kesegaran dan ketepatan menentukan pilihan antara job malam dan stream, dan antara murah dan mahal. Alat yang dipilih sebelum kebutuhannya diketahui hanyalah tebakan.
 
 ## @resources
 - [Airflow: DAGs](https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/dags.html)

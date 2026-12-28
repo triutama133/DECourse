@@ -11,6 +11,7 @@ why: Tutorials say star schemas are dead and to dump everything into one big tab
 - Choose between SCD Types 0, 1, 2 and 3 for an attribute, and implement Type 2 with validity ranges and an as-of join
 - Use surrogate keys and an "unknown" member so that every fact row points at a real dimension row
 - Test a star schema for grain, referential integrity and reconciliation with the source
+- Choose between transaction, periodic snapshot, accumulating snapshot and factless fact tables, and plan them together in a bus matrix
 
 ## @prereq
 Modules 0.3 and 1.3 (joins, the fan-out trap, window functions such as LEAD, recursive CTEs). The lab uses plain SQL on SQLite plus a short Python helper; nothing extra to install for `test_lab.py` or `check.py` (install `pytest` via `pip install pytest` if you want to run `scripts/prove.py`).
@@ -586,6 +587,186 @@ it should have used the dimension table instead
 The fact has one row per order line. Average order value is revenue divided by the number of orders; averaging line totals gives the average line, which is lower whenever orders have several lines.
 :::
 
+## @part Facts for every process
+
+## @lesson Four kinds of fact table, and one plan for the whole company
+Until now your fact table had one row per sale. But a manager also asks: "How much is **in stock**?", "How **long** does delivery take?", "Which offers sold **nothing**?" A table of sales cannot answer those. Each question needs its own kind of fact table. There are four, and you will build three of them here.
+
+| Kind | One row is | It answers |
+|---|---|---|
+| **Transaction** (you know it) | one thing that happened | How much did we sell? |
+| **Periodic snapshot** | the state at the end of each day | How much is there? |
+| **Accumulating snapshot** | one order, with a date for each step | How long does it take, and where does it wait? |
+| **Factless** | one thing that was true, without a number | What did **not** happen? |
+
+### Periodic snapshot: a photo every evening
+
+:::talk Adding up the stock
+@teacher Every evening we write down how many bags of Gayo are in the storeroom. Monday 10, Tuesday 7, Wednesday 7.
+@ask A colleague writes `SUM(stock)` for these three days and reports 24 bags. What do you say?
+@choice Correct, the sum of the three days is 24 | The arithmetic is right, but look into the storeroom: are there 24 bags? Try again.
+@choice * Wrong: the same bags were counted three times | Yes. A bag that stays three days is in all three photos. You may add stock across products on one day, but never across days. Such a number is called semi-additive.
+@choice Wrong: Tuesday and Wednesday are duplicates | They look the same, but both photos are real: nothing was sold on Wednesday. Try again.
+@teacher For several days, take the **last** photo or the **average**. Notice also Wednesday: nothing happened, and still there is a row. That is what makes it a snapshot.
+:::
+
+:::drill sql Build the evening photo
+`movements` holds what came in (+) and went out (-). Show `day`, `product` and `stock` (what is there at the end of that day) for **every** day and **every** product, 8 rows, sorted by `product`, then `day`. The calendar and the product list are ready for you.
+@data kopiku
+@names
+@ordered
+@starter
+WITH RECURSIVE movements(day, product, change) AS (
+  VALUES ('2026-02-01', 'Gayo', 10), ('2026-02-01', 'Toraja', 5),
+         ('2026-02-02', 'Gayo', -3),
+         ('2026-02-04', 'Gayo', -2), ('2026-02-04', 'Toraja', -1)
+),
+cal(day) AS (
+  SELECT '2026-02-01' UNION ALL SELECT date(day, '+1 day') FROM cal WHERE day < '2026-02-04'
+),
+products_list AS (SELECT DISTINCT product FROM movements)
+-- write your SELECT below this line
+
+@check
+/cross\s+join/ ## Every day with every product: `cal CROSS JOIN products_list`.
+/left\s+join/ ## A day without movement must stay: `LEFT JOIN movements`.
+/over\s*\(/ ## The stock is a running total: `SUM(...) OVER (...)`.
+@hint
+`SUM(COALESCE(m.change, 0)) OVER (PARTITION BY p.product ORDER BY c.day)`. Join `movements` on both the day **and** the product.
+@solution
+WITH RECURSIVE movements(day, product, change) AS (
+  VALUES ('2026-02-01', 'Gayo', 10), ('2026-02-01', 'Toraja', 5),
+         ('2026-02-02', 'Gayo', -3),
+         ('2026-02-04', 'Gayo', -2), ('2026-02-04', 'Toraja', -1)
+),
+cal(day) AS (
+  SELECT '2026-02-01' UNION ALL SELECT date(day, '+1 day') FROM cal WHERE day < '2026-02-04'
+),
+products_list AS (SELECT DISTINCT product FROM movements)
+SELECT c.day, p.product,
+       SUM(COALESCE(m.change, 0)) OVER (PARTITION BY p.product ORDER BY c.day) AS stock
+FROM cal c
+CROSS JOIN products_list p
+LEFT JOIN movements m ON m.day = c.day AND m.product = p.product
+ORDER BY p.product, c.day;
+:::
+
+### Accumulating snapshot: the life of one order
+
+An order is placed, paid, shipped and delivered. In the source, each step is its own row. To see **how long** each order took, put all steps of one order on **one row**, with a date column for each step. This row is special: it is **updated** when the next step happens. The other fact tables only receive new rows.
+
+:::sqlsteps From steps to one row
+@data kopiku
+@stage 1. One row per step
+WITH ev(order_id, step, step_date) AS (VALUES (201,'placed','2026-01-05'),(201,'shipped','2026-01-06'),(201,'delivered','2026-01-09'),(202,'placed','2026-01-05'),(202,'shipped','2026-01-08')) SELECT * FROM ev
+@say
+Five rows, two orders. Nobody can read a delivery time from this.
+@stage 2. Give each step its own column
+WITH ev(order_id, step, step_date) AS (VALUES (201,'placed','2026-01-05'),(201,'shipped','2026-01-06'),(201,'delivered','2026-01-09'),(202,'placed','2026-01-05'),(202,'shipped','2026-01-08')) SELECT order_id, CASE WHEN step='placed' THEN step_date END AS placed, CASE WHEN step='shipped' THEN step_date END AS shipped, CASE WHEN step='delivered' THEN step_date END AS delivered FROM ev
+@say
+Still five rows, but each date now stands in its own column. The rest is NULL.
+@stage 3. Press each order into one row with MAX
+WITH ev(order_id, step, step_date) AS (VALUES (201,'placed','2026-01-05'),(201,'shipped','2026-01-06'),(201,'delivered','2026-01-09'),(202,'placed','2026-01-05'),(202,'shipped','2026-01-08')) SELECT order_id, MAX(CASE WHEN step='placed' THEN step_date END) AS placed, MAX(CASE WHEN step='shipped' THEN step_date END) AS shipped, MAX(CASE WHEN step='delivered' THEN step_date END) AS delivered FROM ev GROUP BY order_id
+@say
+`MAX` ignores NULL, so it picks the one real date. Turning rows into columns like this is called a **pivot**. Order 202 has no delivery date yet, and that NULL is information: it is still on the road.
+:::
+
+:::drill sql How long did each order take?
+Show one row per order: `order_id`, `placed`, `delivered` and `days_to_deliver` (a whole number, NULL when it has not arrived yet), sorted by `order_id`.
+@data kopiku
+@names
+@ordered
+@starter
+WITH order_events(order_id, step, step_date) AS (
+  VALUES (201, 'placed', '2026-01-05'), (201, 'paid', '2026-01-05'), (201, 'shipped', '2026-01-06'), (201, 'delivered', '2026-01-09'),
+         (202, 'placed', '2026-01-05'), (202, 'paid', '2026-01-07'), (202, 'shipped', '2026-01-08'),
+         (203, 'placed', '2026-01-06'), (203, 'paid', '2026-01-06'), (203, 'shipped', '2026-01-10'), (203, 'delivered', '2026-01-12')
+)
+-- write your SELECT below this line
+
+@check
+/case\s+when/ ## Give each step its own column with `CASE WHEN`.
+/group\s+by/ ## One row per order: `GROUP BY order_id`.
+@hint
+Make the two dates in a second CTE, then `CAST(julianday(delivered) - julianday(placed) AS INTEGER)`. With a NULL date the answer is NULL by itself.
+@solution
+WITH order_events(order_id, step, step_date) AS (
+  VALUES (201, 'placed', '2026-01-05'), (201, 'paid', '2026-01-05'), (201, 'shipped', '2026-01-06'), (201, 'delivered', '2026-01-09'),
+         (202, 'placed', '2026-01-05'), (202, 'paid', '2026-01-07'), (202, 'shipped', '2026-01-08'),
+         (203, 'placed', '2026-01-06'), (203, 'paid', '2026-01-06'), (203, 'shipped', '2026-01-10'), (203, 'delivered', '2026-01-12')
+),
+life AS (
+  SELECT order_id,
+         MAX(CASE WHEN step = 'placed' THEN step_date END) AS placed,
+         MAX(CASE WHEN step = 'delivered' THEN step_date END) AS delivered
+  FROM order_events GROUP BY order_id
+)
+SELECT order_id, placed, delivered,
+       CAST(julianday(delivered) - julianday(placed) AS INTEGER) AS days_to_deliver
+FROM life ORDER BY order_id;
+:::
+
+Be careful with the average: orders 201 and 203 took 4 and 6 days, so the average is 5. But order 202 is not in it, because it has not arrived. When many slow orders are still on the road, the average looks **better** than the truth. Always show the number of open orders next to it.
+
+### Factless: a row without a number
+
+Some facts have nothing to measure. "This product was on offer on this day." "This student was in class." The row itself is the fact. Its power is the question it makes possible: **what did not happen?** The sales table cannot tell you which offers failed, because a sale that did not happen has no row.
+
+:::drill sql Offers that sold nothing
+`promo` says which product was on offer on which day. Show `day` and `product_id` of every offer for which **no** order of that same day contains the product, sorted by `day`. Count all orders, whatever their status.
+@data kopiku
+@names
+@ordered
+@starter
+WITH promo(day, product_id) AS (
+  VALUES ('2026-01-15', 3), ('2026-01-15', 6), ('2026-01-16', 5), ('2026-01-16', 2), ('2026-01-21', 6)
+)
+-- write your SELECT below this line
+
+@check
+/not\s+exists|is\s+null|except/ ## Look for what is missing: `NOT EXISTS`, or `LEFT JOIN` with `IS NULL`.
+@hint
+`WHERE NOT EXISTS (SELECT 1 FROM orders o JOIN order_items i ON ... WHERE o.order_date = promo.day AND i.product_id = promo.product_id)`
+@solution
+WITH promo(day, product_id) AS (
+  VALUES ('2026-01-15', 3), ('2026-01-15', 6), ('2026-01-16', 5), ('2026-01-16', 2), ('2026-01-21', 6)
+)
+SELECT day, product_id FROM promo
+WHERE NOT EXISTS (
+  SELECT 1 FROM orders o JOIN order_items i ON i.order_id = o.order_id
+  WHERE o.order_date = promo.day AND i.product_id = promo.product_id
+)
+ORDER BY day;
+:::
+
+:::ask The bank wants the balance of every account at the end of every month. Which kind of fact table is that?
+@options
+a transaction table, with a row for each payment
+an accumulating snapshot, updated at each step
+* a periodic snapshot, one row per account and month
+@why
+A balance is a state, photographed at a regular time. Accounts without any payment still get a row. And you may add balances across accounts, but never across months.
+:::
+
+### The plan on one page: the bus matrix
+
+You will not build one fact table but ten, over two years, with other people. If each of them invents its own customer table, "customers" means ten different things. So a team first draws one page: the **processes** of the company as rows, the **dimensions** as columns.
+
+| Process | Kind | Date | Customer | Product | Branch | Courier |
+|---|---|---|---|---|---|---|
+| Sales | transaction | ✓ | ✓ | ✓ | ✓ | |
+| Stock per evening | periodic | ✓ | | ✓ | ✓ | |
+| Delivery | accumulating | ✓ | ✓ | | ✓ | ✓ |
+| Offers | factless | ✓ | | ✓ | ✓ | |
+
+Read it in two directions. A **row** is one project: one fact table that you can deliver in a few weeks. A **column** with several ticks is a dimension that everybody must share, with the same keys and the same meaning: a **conformed dimension**. Because Sales and Stock share Product and Branch, you can later put "sold" next to "in stock". Because Stock has no Customer, nobody can ask for stock per customer, and the page says so before anyone tries.
+
+To compare two processes, never join the two fact tables row by row. Sum each one to the same size (for example product and day), then join the two results. It is the last pattern of Module 1.3, Lesson 14.
+
+> 🛠 **Try it (30 min, paper).** Draw the bus matrix of a **library**. The librarian asks four things: How much money do we get from fines? How many copies are on the shelf each evening? How long do people keep a book? Which members came in but borrowed nothing? For each question write the process, the kind of fact table, the sentence "one row per ...", and tick the dimensions: date, member, book, branch. Only then read on.
+>
+> **You should see:** fines: transaction, one row per fine paid (date, member, book, branch). Shelf: periodic snapshot, one row per book, branch and evening (no member). Loans: accumulating snapshot, one row per loan with a borrowed and a returned date (all four). Visits: factless, one row per member and visit (no book). The last question compares visits with loans: members who are in the first and not in the second. Date and branch are ticked in all four rows, so build those two dimensions first.
+
 ## @lab Lab: build the KopiKu star schema
 Build a data warehouse for KopiKu in SQL: a date dimension, a product dimension (Type 1), a customer dimension (Type 2, with an unknown member), and a fact table at the order-line grain whose customer key is the version valid when the order was placed. 13 tests check grain, integrity, reconciliation and a revenue-by-tier calculation done independently in Python. You also get four sandbox challenges on SCD logic in your browser.
 
@@ -752,6 +933,14 @@ Decide for every dimension attribute whether the past may change. If the answer 
 - [ ] AVG cannot be used on money stored in rupiah, so the database rounds the answer away
 
 > Average order value is total revenue divided by the number of distinct orders. On the KopiKu warehouse, AVG over the lines gives 169,700 against 337,457 per order (lesson 8).
+
+### A table has one row per order, with the columns `placed`, `shipped` and `delivered`, and rows are updated. What is it for?
+- [ ] To see the stock of every product at the end of each day, also on quiet days
+- [x] To measure how long each step takes, and which orders are still on the road
+- [ ] To keep every old version of an order, so that history is never overwritten
+- [ ] To find offers that sold nothing, because it holds rows without any number
+
+> This is an accumulating snapshot: one row per process, filled step by step. Stock per evening is a periodic snapshot, old versions belong to SCD Type 2, and offers without a number are a factless table.
 
 ## @resources
 - [Kimball Group: dimensional modeling techniques](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/)

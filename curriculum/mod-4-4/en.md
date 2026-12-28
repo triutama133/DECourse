@@ -11,6 +11,7 @@ why: Tutorials show a DAG with three print statements. A job gives you a pipelin
 - Make a load idempotent: the same day can run twice, or out of order, and leave exactly the same data
 - Turn a missing file into a retry and a broken delivery into a refused run that changes nothing
 - Test a DAG without a scheduler using `dag.test()`, and read task states and attempts
+- Lead a 45-minute system design interview: ask, count, draw, break your own design, and say the price of each choice
 
 ## @prereq
 Modules 0.1 (virtual environment), 1.2 (idempotency, retries), 1.6 (ingestion, checkpoints), 2.1 (DuckDB) and 2.4 (orchestration concepts; its lab used Dagster, here you meet Airflow). You need Python 3.10 to 3.13, about 1 GB of free disk space (Airflow alone is about 450 MB) and a few minutes for the install. If your system Python is newer (Python 3.14, for example), let `uv` fetch a separate Python 3.12 without touching the system one: with any venv active run `pip install uv`, then `uv venv --python 3.12 .venv-airflow`, `source .venv-airflow/bin/activate` and `uv pip install -r labs/mod-4-4/requirements.txt --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.1.8/constraints-3.12.txt`. Measured on a machine with only Python 3.14: Python 3.12 was ready in 4 seconds, Airflow 3.1.8 installed in 10, and the reference DAG passed all 43 checks.
@@ -301,9 +302,9 @@ Airflow forbids reading any files in a task
 Every file name, WHERE clause and output path must be built from the run's date (`ds`), not from the clock. Then rerunning 5 March processes 5 March, however late you run it.
 :::
 
-## @lesson The 48-hour take-home assignment blueprint and the 10-point hiring manager rubric
+## @lesson The take-home project: what a reviewer looks for
 
-Many data engineering hiring processes include a **take-home assignment**, often with a 48-hour window, or a review of a project repository (the *DataTalksClub Data Engineering Zoomcamp* grades its capstone projects with a peer-review rubric). Reviewers have little time for each submission, so they check production hygiene first: does it run on a fresh clone, is it tested, is it safe to run twice.
+Many companies give you a small project to do at home, often with 48 hours of time. The person who reads it has little time and ten others to read. So they do not look for clever code first. They ask three simple questions: Does it run on my computer? Is it tested? Can I run it twice?
 
 :::talk What a reviewer opens first
 @teacher A hiring manager has 30 minutes for each of ten take-home submissions. They open yours, a repository with a pipeline, tests and a Dockerfile.
@@ -314,20 +315,22 @@ Many data engineering hiring processes include a **take-home assignment**, often
 @teacher Write the README for the stranger who has thirty minutes and no way to ask you a question.
 :::
 
-Before you submit any take-home assignment or portfolio project, verify it against this **10-Point Hiring Manager & Zoomcamp Capstone Rubric** (and run `python3 scripts/verify_portfolio.py proj-1 /path/to/your/repo` locally):
+Here are ten things a reviewer checks. Use them as your own checklist, for a take-home and for your portfolio. You have already built every one of them in this course.
 
-| # | Grading Criterion | What Rejects a Submission in 60 Seconds (❌) | What Gets You Fast-Tracked to Final Onsite (✅) |
+| # | Question | Bad sign | Good sign |
 |---|---|---|---|
-| **1** | **One-Command Reproducibility** | A Jupyter notebook with hardcoded `/Users/budi/Desktop/data.csv` paths that crashes on line 3. | A `Makefile` or `docker compose up --build` where `make setup && make test && make run` works on a fresh clone. |
-| **2** | **Idempotent Re-Runs & Backfills** | Using `INSERT INTO` without partition replacement or `MERGE`, so running the script twice doubles the revenue. | Partitioned overwrite (`DELETE WHERE ds = ?` + `INSERT`, or `insert_overwrite` / `MERGE`), proven by a test that runs the pipeline twice. |
-| **3** | **Boundary Validation & Dead-Letter Quarantine (DLQ)** | Calling `pd.to_numeric(..., errors="coerce")` or crashing the entire batch on 1 malformed row. | Strict Pydantic / schema contract at ingestion that routes bad rows with error reasons to `quarantine_dlq.jsonl` and alerts if rejection exceeds the SLA threshold. |
-| **4** | **Explicit Grain & Data Modeling Contract** | Dumping a single unmodeled flat CSV dump into the database with no primary keys or types. | Explicit `Staging → Core/Dimensional (Star Schema / SCD2 or Data Vault) → BI Rollup Mart` layers with documented grain per table. |
-| **5** | **Partitioning, Clustering & Cost Guardrails** | Unpartitioned warehouse tables queried with `SELECT *`. | Tables partitioned by date (`PARTITION BY order_date`) and clustered by high-filter keys (`CLUSTER BY store_id, status`). |
-| **6** | **Automated Hostile Test Suite (`pytest` + `dbt test`)** | Zero tests, or one happy-path test on 3 clean rows. | `pytest` unit + integration tests covering `NULL`s, duplicate retries, negative values, late events, and float-to-integer money conversion. |
-| **7** | **Infrastructure as Code (IaC) & Secret Hygiene** | Manual cloud console clicks or hardcoded credentials in Python files. | Declarative Terraform (`main.tf`, `variables.tf`), `.env.example`, and `.pre-commit-config.yaml` secret scanning. |
-| **8** | **Continuous Integration (`.github/workflows/ci.yml`)** | No CI; broken code pushed directly to `main`. | GitHub Actions workflow running `ruff`, `pytest`, and `dbt build` on every Push / Pull Request. |
-| **9** | **Observability & Run Summary** | Silent execution (`print("done")`). | Structured JSON logs emitting `rows_read`, `rows_loaded`, `rows_quarantined`, `net_revenue_sum`, and `duration_ms`. |
-| **10** | **One-page design doc (`DESIGN.md`)** | A README that only lists libraries installed. | A concise `README.md` plus the one-page `DESIGN.md` from Module 2.5 (an **ADR, Architecture Decision Record** does the same job), explaining: **(a) Problem & Stakeholder KPIs**, **(b) Architecture Diagram & Grain**, **(c) Trade-offs Chosen**, and **(d) What Changes at 100× Scale**. |
+| **1** | Does it run on a fresh copy? | a path like `/Users/budi/Desktop/data.csv` | one command from the README, for example `make run` |
+| **2** | Can it run twice? | the second run doubles the revenue | it replaces the day, and a test proves it |
+| **3** | Where do bad rows go? | they vanish, or one bad row stops everything | to a quarantine file, each with its reason |
+| **4** | What is one row? | one wide table without a key | clear layers, and the grain written for each table |
+| **5** | What does a query read? | `SELECT *` over all years | tables partitioned by date, only the needed columns |
+| **6** | What do the tests try? | no tests, or only three clean rows | NULLs, duplicates, negative values, late rows |
+| **7** | Where are the passwords? | in the code | in the environment, with an `.env.example`; cloud things in Terraform |
+| **8** | Who runs the tests? | nobody | GitHub Actions, on every push |
+| **9** | What does a run tell you? | `print("done")` | rows read, loaded, refused, and the total |
+| **10** | Why did you build it like this? | a README with only a list of tools | one page `DESIGN.md` (Module 2.5; some teams write an **ADR**, an Architecture Decision Record, instead): the problem, a drawing, what you chose and what it costs |
+
+**How to use 48 hours.** Make the simplest version run from start to end first, even with one table. Then rows 2, 3 and 6, because they show that you know real life. Write the README last, but keep two hours for it. When the time is over and something is missing, write it down: "With more time I would ..." That is a good sign too.
 
 > 🛠 **Try it (15 min, terminal).** Make a deliberately weak repository: `git init`, a `README.md` with only a title, and a `pipeline.py` that reads `/Users/budi/Desktop/data.csv` and prints `done`, in one commit. Run `python3 scripts/verify_portfolio.py proj-1 <that folder>`. Then go through the ten rubric rows above and mark each one: did the verifier check it, or does it need a person to read the code?
 >
@@ -340,6 +343,147 @@ how clever and complex the algorithm is
 how many cloud tools the whole stack uses
 @why
 Reviewers have little time per submission, so they scan for signs that you can be trusted with production: a clear README, tests, safe reruns and no secrets in the repository.
+:::
+
+## @lesson System design: draw a pipeline in 45 minutes
+
+In a **system design** interview nobody asks for code. You get one sentence, such as "Design the data platform for a coffee shop app", and a whiteboard. There is no single right answer. They want to see **how you think**: do you ask first, do you count, do you know what breaks? You have built every piece already. This lesson gives you the order to use them.
+
+| Minutes | Step | What you say or draw |
+|---|---|---|
+| 0–8 | **1. Ask** | Who uses it, how fresh, how big, how exact, what is private? |
+| 8–13 | **2. Count** | Events per second, GB per day, TB per year |
+| 13–28 | **3. Draw** | Source, raw, clean, model, serve |
+| 28–38 | **4. Break it** | Late, twice, wrong, too much, again |
+| 38–45 | **5. Say the price** | What you chose, what it costs, when you would change it |
+
+### Step 1. Ask before you draw
+
+:::talk The first five minutes
+@teacher The interviewer says: "KopiKu now has 2 million orders a day. Design our sales reporting."
+@ask What do you say first?
+@choice "I would use Kafka, Spark and Snowflake" | These are tools, and you do not know the problem yet. Maybe one nightly job is enough. Try again.
+@choice "How many computers do you want to buy?" | That is your job to find out, from the size and the freshness. Try again.
+@choice * "Who reads it, and how old may the numbers be?" | Yes. The answer decides almost everything else: nightly files or a live stream, cheap or expensive.
+@teacher The interviewer answers: "Finance needs exact numbers every morning at 7. Operations wants a live screen of the last hour, and there a small error is fine." Now you have **two** readers with two different needs.
+:::
+
+Five questions fit almost every case. Learn them by heart:
+
+1. **Who** uses it, and to decide what?
+2. **How fresh** must it be: a day, an hour, a few seconds?
+3. **How much** data, today and in two years?
+4. **How exact**: money to the last rupiah, or a trend?
+5. **What is private**, and who may not see it?
+
+### Step 2. Count, roughly but out loud
+
+A day has 86,400 seconds; you may say "about 100,000". One order creates about 5 events (placed, paid, packed, shipped, delivered), so 2 million orders are 10 million events. Say one event is 1 KB.
+
+:::drill python Two numbers for every design
+Write two functions. `per_second(events_per_day, peak)` returns the events per second at the busiest time: the average (a day has 86,400 seconds) times `peak`, rounded to a whole number. `gb_per_day(events_per_day, kb_each)` returns the size of one day in GB. Count 1 GB as 1,000,000 KB.
+@starter
+# write your functions below this line
+
+@check
+defines("per_second") ## Define per_second(events_per_day, peak).
+defines("gb_per_day") ## Define gb_per_day(events_per_day, kb_each).
+per_second(10_000_000, 1) == 116 ## 10 million events a day are about 116 per second on average.
+per_second(10_000_000, 5) == 579 ## Five times busier at lunch: about 579 per second.
+gb_per_day(10_000_000, 1) == 10 ## 10 million events of 1 KB are 10 GB.
+gb_per_day(200_000, 5) == 1 ## 200,000 events of 5 KB are 1 GB.
+@hint
+`round(events_per_day / 86_400 * peak)` and `events_per_day * kb_each / 1_000_000`
+@solution
+def per_second(events_per_day, peak):
+    return round(events_per_day / 86_400 * peak)
+
+def gb_per_day(events_per_day, kb_each):
+    return events_per_day * kb_each / 1_000_000
+:::
+
+So: about 580 events per second at the busiest time, 10 GB a day, 3.65 TB a year. Now say what the numbers **mean**: "One day fits on one normal computer. We do not need a big cluster for the nightly job. Three years are about 11 TB, so the tables must be partitioned by day."
+
+:::drill python What does the dashboard cost?
+A warehouse asks for money per TB that a query reads. Write `monthly_cost(gb_read, runs_per_day, usd_per_tb)`: the cost of 30 days, rounded to a whole number. Count 1 TB as 1,000 GB. Look at the difference between the two examples: one reads the whole year, one reads only today.
+@starter
+# write your function below this line
+
+@check
+defines("monthly_cost") ## Define monthly_cost(gb_read, runs_per_day, usd_per_tb).
+monthly_cost(3650, 96, 5) == 52560 ## Every 15 minutes over the whole year: 52,560 dollars a month.
+monthly_cost(10, 96, 5) == 144 ## The same screen, only today's partition: 144 dollars.
+monthly_cost(1000, 1, 5) == 150 ## 1 TB once a day: 150 dollars.
+@hint
+`gb_read / 1000 * runs_per_day * 30 * usd_per_tb`, inside `round(...)`.
+@solution
+def monthly_cost(gb_read, runs_per_day, usd_per_tb):
+    return round(gb_read / 1000 * runs_per_day * 30 * usd_per_tb)
+:::
+
+### Step 3. Draw five boxes
+
+Almost every data platform is the same five boxes. Draw them first, from left to right, and only then write a tool into each one:
+
+```text
+SOURCE  ->  RAW        ->  CLEAN      ->  MODEL      ->  SERVE
+shop DB     as it came     checked,       facts and      dashboard,
+app         never          no double      dimensions     live screen
+            changed        rows
+            --------- orchestrator, checks, alerts ---------
+```
+
+Then let the **freshness** choose the road, one road per reader:
+
+| The numbers may be | The road | Lesson |
+|---|---|---|
+| a day old | one job per night: simple, cheap, easy to run again | Module 2.4 |
+| 15 minutes to an hour old | the same job, more often, only the new rows | Module 1.6 |
+| a few seconds old | a stream: more parts, more work at night | Modules 3.2 and 3.3 |
+
+For KopiKu: change data capture takes every change out of the shop's database into a log (Module 3.2). A stream job counts the last hour for operations. The same log is written to raw files, and a nightly job builds the exact tables for finance. The night corrects what the stream had to guess.
+
+:::ask The marketing team reads one report every Monday morning. A candidate draws Kafka and Flink for it. What is the problem?
+@options
+Kafka is too slow for a report on Mondays
+* a stream costs much, and nobody needs it
+Flink cannot write its results to a table
+@why
+The report may be a day old, so one nightly job is enough. A stream runs all day, needs more care and costs more. Choosing the simple road, and saying why, is what a senior engineer does.
+:::
+
+### Step 4. Break your own drawing
+
+Do not wait for the interviewer to find the holes. Walk through these six and answer each in one sentence:
+
+| What if... | A good answer |
+|---|---|
+| a file or event comes **late**? | The job rebuilds the last 3 days each night. The live screen accepts 10 minutes, then the night repairs it. |
+| the same thing comes **twice**? | Each order has an id. The load replaces, it does not add. |
+| the data is **wrong**? | Checks between raw and clean. Bad rows go to quarantine; too many bad rows stop the run. |
+| a column **changes**? | A contract with the shop team, and a check that fails loudly on the first day. |
+| we must **do it again** for last month? | Raw files are never changed, so each day can be built again from them. |
+| there is **10 times more**? | 100 GB a day. Partitions keep the queries small; the nightly job moves to several machines. |
+
+### Step 5. Say the price of your choice
+
+Every choice costs something. Say it yourself, with one sentence pattern:
+
+> "I choose **X** because **the need**. The price is **Y**. I would change it when **Z**."
+
+For example: "I choose one nightly job for finance, because 7 o'clock is early enough. The price is that a mistake is seen only the next morning. I would change it when finance needs numbers during the day."
+
+> 🛠 **Try it (45 min, paper and a timer).** Set a timer and speak out loud, as if somebody listens. The question: "A food delivery app has 500,000 orders a day. While an order is on the road, the driver's phone sends its position every 10 seconds, for 30 minutes on average. Customers want to see the driver on a map. The boss wants a report on delivery times every morning. Design it." Use the five steps and the minutes from the table. Then give yourself one point for each line below.
+>
+> **You should see:** (1) you asked at least four questions before drawing. (2) You counted 180 positions per order, so 90 million a day, about 1,042 per second on average, and several times that at dinner. (3) With 0.2 KB each this is 18 GB a day. (4) The map and the report have different roads: the map needs only the **newest** position, a small fast store that is overwritten, and not the warehouse. (5) The report is an accumulating snapshot, one row per order (Module 1.4, Lesson 9). (6) You said what happens when a phone has no signal and sends its positions late or twice. (7) You said that positions of people are private, and after how many days you delete them. (8) You named the price of one choice. Six points or more: you are ready for a first real one. Fewer: read the step you missed, and do it again tomorrow with a different app.
+
+:::ask The interviewer asks: "And if the same event arrives twice?" What do they want to hear?
+@options
+* the load replaces by id, so a repeat changes nothing
+the network is good, so this does not really happen
+we count the rows every month and delete the extra
+@why
+Repeats are normal: a phone sends again, a task is retried. A design where a repeat is harmless (idempotent) is worth more than a promise that it never happens.
 :::
 
 ## @lab Lab: five steps to a pipeline Airflow can run every night
@@ -468,6 +612,14 @@ In an orchestrator, retries, reruns and backfills are normal, not exceptional. D
 - [ ] Airflow deletes the old schedule and picks a new start date at random for the DAG
 
 > Catchup would create a run for each missed interval automatically. Turning it off keeps history under your control, and backfills are explicit.
+
+### In a system design interview you hear "Design our sales reporting". What do you do first?
+- [ ] Draw the five boxes at once and write a well-known tool into each of them
+- [ ] Explain the pipeline of your last project, because you know it really well
+- [x] Ask who reads the numbers, how fresh and how exact they need to be, and why
+- [ ] Calculate the cost of a large cluster, so that the budget is clear for everybody
+
+> Freshness and exactness decide between a nightly job and a stream, and between cheap and expensive. A tool chosen before the need is known is a guess.
 
 ## @resources
 - [Airflow: DAGs](https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/dags.html)
